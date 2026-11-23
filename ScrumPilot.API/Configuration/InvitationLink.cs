@@ -10,13 +10,34 @@ internal static class InvitationLink
                 || (uri.Scheme == Uri.UriSchemeHttp && environment.IsDevelopment() && uri.IsLoopback));
     }
 
-    public static string Build(Uri baseUri, string token)
+    public static string Build(
+        Uri baseUri,
+        string token,
+        int? defaultOrganizationId = null,
+        int? defaultProjectId = null)
     {
         var builder = new UriBuilder(baseUri);
-        var parameter = $"token={Uri.EscapeDataString(token)}";
-        builder.Query = string.IsNullOrEmpty(builder.Query)
-            ? parameter
-            : $"{builder.Query.TrimStart('?')}&{parameter}";
+        var parameters = new List<string>
+        {
+            $"token={Uri.EscapeDataString(token)}"
+        };
+        if (defaultOrganizationId.HasValue)
+        {
+            parameters.Add(
+                $"defaultOrganizationId={defaultOrganizationId.Value}");
+        }
+        if (defaultProjectId.HasValue)
+        {
+            parameters.Add(
+                $"defaultProjectId={defaultProjectId.Value}");
+        }
+        builder.Query = string.Join(
+            '&',
+            new[]
+            {
+                builder.Query.TrimStart('?'),
+                string.Join('&', parameters)
+            }.Where(value => value.Length > 0));
         return builder.Uri.AbsoluteUri;
     }
 }

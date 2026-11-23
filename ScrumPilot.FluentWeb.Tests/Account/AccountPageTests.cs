@@ -3,6 +3,7 @@ using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.FluentUI.AspNetCore.Components;
+using ScrumPilot.Client;
 using ScrumPilot.FluentWeb.Pages;
 using ScrumPilot.FluentWeb.Services;
 using ScrumPilot.FluentWeb.Tests.TestHelpers;
@@ -59,6 +60,32 @@ public sealed class LoginTests : FluentFrontendTestBase
             Assert.Contains("Invalid username or password.", cut.Markup);
             Assert.Equal("captain", _auth.LastRequest?.UserName);
             Assert.Equal("wrong", _auth.LastRequest?.Password);
+        });
+    }
+
+    [Fact]
+    public async Task Successful_login_preserves_invitation_defaults_in_return_url()
+    {
+        var auth = new RecordingAuthService(true);
+        using var context = new BunitContext();
+        context.Services.AddFluentUIComponents();
+        context.Services.AddLogging();
+        context.Services.AddScoped<IAuthService>(_ => auth);
+        context.Renderer.SetRendererInfo(new RendererInfo("WebAssembly", true));
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        var navigation = context.Services.GetRequiredService<NavigationManager>();
+        const string returnUrl =
+            "/accept-invitation?token=secret&defaultOrganizationId=7&defaultProjectId=44";
+        navigation.NavigateTo($"/login?returnUrl={Uri.EscapeDataString(returnUrl)}");
+
+        using var cut = context.Render<Login>();
+        cut.Find("#username").Change("captain");
+        cut.Find("#password").Change("Secure!Password42");
+        await cut.Find("form").SubmitAsync();
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Equal(returnUrl, new Uri(navigation.Uri).PathAndQuery);
         });
     }
 
@@ -131,12 +158,35 @@ public sealed class UserSettingsTests : FluentFrontendTestBase
 public sealed class AcceptInvitationTests : FluentFrontendTestBase
 {
     [Fact]
+    public void Anonymous_invitation_redirect_preserves_all_default_parameters()
+    {
+        Authorization.SetNotAuthorized();
+        var navigation = Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo(
+            "/accept-invitation?token=invite-token&defaultOrganizationId=42&defaultProjectId=44");
+
+        using var cut = Render<AcceptInvitation>();
+
+        var uri = new Uri(navigation.Uri);
+        var returnUrl = uri.Query
+            .TrimStart('?')
+            .Split('&', 2)
+            .Single(parameter => parameter.StartsWith("returnUrl=", StringComparison.Ordinal))
+            ["returnUrl=".Length..];
+        Assert.Equal("/login", uri.AbsolutePath);
+        Assert.Equal(
+            "/accept-invitation?token=invite-token&defaultOrganizationId=42&defaultProjectId=44",
+            Uri.UnescapeDataString(returnUrl));
+        Assert.Empty(Http.RequestsTo(HttpMethod.Post, "api/organization-invitations/accept"));
+    }
+
+    [Fact]
     public void Accept_invitation_posts_token_and_selects_organization()
     {
         Http.On(HttpMethod.Post, "api/organization-invitations/accept", (_, body) =>
         {
             Assert.Contains("invite-token", body);
-            return MockHttpHandler.Json(new AcceptedOrganizationDto(42));
+            return MockHttpHandler.Json(new AcceptedOrganizationDto(42, 44, 42));
         });
         Http.OnGetJson("api/organizations", new List<OrganizationSummaryDto>
         {
@@ -152,6 +202,9 @@ public sealed class AcceptInvitationTests : FluentFrontendTestBase
             Assert.Single(Http.RequestsTo(HttpMethod.Post, "api/organization-invitations/accept"));
             var organizationState = Services.GetRequiredService<OrganizationStateService>();
             Assert.Equal(42, organizationState.SelectedOrganizationId);
+            var uri = new Uri(navigation.Uri);
+            Assert.Equal("/organizations/42/backlog", uri.AbsolutePath);
+            Assert.Equal(44, OrganizationRoutes.ProjectId(uri));
         });
     }
 }

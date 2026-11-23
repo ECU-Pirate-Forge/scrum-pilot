@@ -92,7 +92,13 @@ public sealed class OrganizationInvitationService(
             throw new OrganizationValidationException("Configure a valid public invitation URL before creating share links.");
 
         var (replacement, token) = await ReplacePendingAsync(organizationId, invitationId, cancellationToken);
-        return new(ToDto(replacement), InvitationLink.Build(baseUri!, token));
+        return new(
+            ToDto(replacement),
+            InvitationLink.Build(
+                baseUri!,
+                token,
+                replacement.DefaultOrganizationId ?? replacement.OrganizationId,
+                replacement.DefaultProjectId));
     }
 
     private async Task<(OrganizationInvitation Invitation, string Token)> ReplacePendingAsync(
@@ -175,7 +181,8 @@ public sealed class OrganizationInvitationService(
             case InvitationAcceptanceStatus.Success when result.OrganizationId.HasValue:
                 return new AcceptedOrganizationDto(
                     result.OrganizationId.Value,
-                    result.DefaultProjectId);
+                    result.DefaultProjectId,
+                    result.DefaultOrganizationId);
             case InvitationAcceptanceStatus.EmailMismatch:
                 throw new OrganizationForbiddenException(
                     "Sign in with the email address that received this invitation.");
@@ -440,5 +447,7 @@ public sealed class OrganizationInvitationService(
         x.ExpiresAt,
         x.AcceptedAt,
         x.LastSentAt,
-        x.DeliveryError);
+        x.DeliveryError,
+        x.DefaultOrganizationId,
+        x.DefaultProjectId);
 }

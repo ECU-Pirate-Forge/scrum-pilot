@@ -60,6 +60,15 @@
     private readonly LoginForm _model = new();
     private string _errorMessage = string.Empty;
     private bool _isLoading;
+    private string? _returnUrl;
+
+    protected override void OnParametersSet()
+    {
+        if (ReturnUrl is not null)
+        {
+            _returnUrl = ReturnUrl;
+        }
+    }
 
     private async Task HandleLoginAsync()
     {
@@ -76,7 +85,7 @@
 
             if (success)
             {
-                var target = GetSafeReturnUrl(ReturnUrl);
+                var target = GetSafeReturnUrl(_returnUrl);
                 Navigation.NavigateTo(target == "/" ? Navigation.BaseUri : target);
                 return;
             }

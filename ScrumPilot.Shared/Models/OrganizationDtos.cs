@@ -52,9 +52,12 @@ public record AcceptOrganizationInvitationRequest(string Token);
 
 /// <summary>Result returned after an organization invitation is accepted.</summary>
 /// <param name="OrganizationId">Identifier of the organization the user joined.</param>
+/// <param name="DefaultProjectId">Project selected after acceptance, when configured.</param>
+/// <param name="DefaultOrganizationId">Organization selected after acceptance, when configured.</param>
 public record AcceptedOrganizationDto(
     int OrganizationId,
-    int? DefaultProjectId = null);
+    int? DefaultProjectId = null,
+    int? DefaultOrganizationId = null);
 
 /// <summary>Public projection of an organization member.</summary>
 /// <param name="OrganizationId">Organization identifier.</param>
@@ -84,6 +87,8 @@ public sealed record OrganizationInvitationLinkResponse(OrganizationInvitationDt
 /// <param name="AcceptedAt">UTC acceptance date and time, when accepted.</param>
 /// <param name="LastSentAt">UTC date and time of the most recent delivery attempt.</param>
 /// <param name="DeliveryError">Error from the most recent failed delivery attempt.</param>
+/// <param name="DefaultOrganizationId">Organization selected for the recipient after acceptance.</param>
+/// <param name="DefaultProjectId">Project selected for the recipient after acceptance.</param>
 public record OrganizationInvitationDto(
     int OrganizationInvitationId,
     int OrganizationId,
