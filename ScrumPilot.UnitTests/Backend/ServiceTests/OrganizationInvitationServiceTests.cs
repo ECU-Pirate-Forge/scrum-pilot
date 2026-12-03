@@ -1,6 +1,9 @@
 using System.Security.Cryptography;
+using Microsoft.AspNetCore.WebUtilities;
 using ScrumPilot.UnitTests.Backend.Tenancy;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using ScrumPilot.API.Authorization;
@@ -47,7 +50,9 @@ public sealed class OrganizationInvitationServiceTests : IAsyncDisposable
             _access,
             _sender,
             _clock,
-            _logger);
+            _logger,
+            LinkConfiguration(),
+            Substitute.For<IHostEnvironment>());
     }
 
     [Fact]
@@ -68,7 +73,59 @@ public sealed class OrganizationInvitationServiceTests : IAsyncDisposable
         Assert.Equal(_clock.GetUtcNow().UtcDateTime, stored.LastSentAt);
         Assert.Null(stored.DeliveryError);
         Assert.Equal(stored.OrganizationInvitationId, result.OrganizationInvitationId);
+        Assert.Equal(_organizationId, result.DefaultOrganizationId);
     }
+
+    [Fact]
+    public async Task ShareLink_ReplacesEmailLinkWithoutSendingAndCanOnlyBeAcceptedByInvitee()
+    {
+        await SeedAsync();
+        var original = await _service.InviteAsync(
+            _organizationId,
+            new(
+                "member@example.com",
+                OrganizationRole.Member,
+                _organizationId,
+                44));
+        var originalToken = Assert.IsType<string>(_sender.Token);
+        _currentUser.UserId.Returns("member");
+        await Assert.ThrowsAsync<OrganizationForbiddenException>(() =>
+            _service.CreateShareLinkAsync(_organizationId, original.OrganizationInvitationId));
+        _currentUser.UserId.Returns("owner");
+
+        var result = await _service.CreateShareLinkAsync(_organizationId, original.OrganizationInvitationId);
+        var link = new Uri(result.Url);
+        Assert.Equal("https://app.example.test/fluentweb/accept-invitation", link.GetLeftPart(UriPartial.Path));
+        Assert.StartsWith("?token=", link.Query);
+        var query = QueryHelpers.ParseQuery(link.Query);
+        Assert.Equal(_organizationId.ToString(), query["defaultOrganizationId"]);
+        Assert.Equal("44", query["defaultProjectId"]);
+        var token = query["token"].ToString();
+        Assert.NotEqual(originalToken, token);
+        Assert.Equal(originalToken, _sender.Token);
+        Assert.Null(result.Invitation.LastSentAt);
+        var pending = Assert.Single((await _service.ListAsync(_organizationId))
+            .Where(item => item.Status == OrganizationInvitationStatus.Pending));
+        Assert.Equal(result.Invitation.OrganizationInvitationId, pending.OrganizationInvitationId);
+
+        _currentUser.UserId.Returns("owner");
+        await Assert.ThrowsAsync<OrganizationForbiddenException>(() => _service.AcceptAsync(new(token)));
+        _currentUser.UserId.Returns("member");
+        await Assert.ThrowsAsync<OrganizationNotFoundException>(() => _service.AcceptAsync(new(originalToken)));
+        var accepted = await _service.AcceptAsync(new(token));
+        Assert.Equal(_organizationId, accepted.OrganizationId);
+        Assert.Equal(_organizationId, accepted.DefaultOrganizationId);
+        Assert.Equal(44, accepted.DefaultProjectId);
+        var member = await _context.Users.SingleAsync(user => user.Id == "member");
+        Assert.Equal(_organizationId, member.DefaultOrganizationId);
+        Assert.Equal(44, member.DefaultProjectId);
+    }
+
+    private static IConfiguration LinkConfiguration() => new ConfigurationBuilder()
+        .AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["SendGrid:InvitationBaseUrl"] = "https://app.example.test/fluentweb/accept-invitation"
+        }).Build();
 
     [Fact]
     public async Task InviteAsync_NonOwnerIsForbidden()
@@ -199,6 +256,8 @@ public sealed class OrganizationInvitationServiceTests : IAsyncDisposable
         await _service.AcceptAsync(new(newToken!));
         Assert.True(await _context.OrganizationMemberships.AnyAsync(x =>
             x.UserId == "member" && x.Role == OrganizationRole.Member));
+        var membership = await _context.OrganizationMemberships.SingleAsync(x => x.UserId == "member");
+        Assert.NotEqual(Guid.Empty, membership.MembershipInstanceId);
     }
 
     [Fact]
@@ -400,7 +459,9 @@ public sealed class OrganizationInvitationServiceTests : IAsyncDisposable
             access,
             _sender,
             _clock,
-            _logger);
+            _logger,
+            LinkConfiguration(),
+            Substitute.For<IHostEnvironment>());
 
         Task Action() => operation switch
         {
@@ -515,7 +576,9 @@ public sealed class OrganizationInvitationServiceTests : IAsyncDisposable
             _access,
             _sender,
             _clock,
-            _logger);
+            _logger,
+            LinkConfiguration(),
+            Substitute.For<IHostEnvironment>());
 
     private static ApplicationUser User(string id, string email) => new()
     {
@@ -548,7 +611,11 @@ public sealed class OrganizationInvitationServiceTests : IAsyncDisposable
         public bool InvitationWasPersisted { get; private set; }
         public Func<Task<bool>>? InvitationPersisted { get; set; }
 
-        public async Task SendAsync(string email, string token, CancellationToken cancellationToken = default)
+        public async Task SendAsync(
+            string email,
+            string token,
+            string? password = null,
+            CancellationToken cancellationToken = default)
         {
             SendCount++;
             Token = token;

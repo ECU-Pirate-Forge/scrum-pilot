@@ -23,6 +23,8 @@ Cover two organizations with equal local project/PBI IDs, different memberships,
 nonmember Admin denial, permission removal/rejoin, last-owner and invitation
 concurrency, missing/wrong catalogs, explicit maintenance, and interrupted recovery.
 Never delete catalogs by broad prefix searches: track exactly what a fixture owns.
+Name-derived catalog tests must use unique organization names across fixtures;
+cleanup must verify the tenant identity before dropping a mapped catalog.
 
 Start the SQL-only Aspire graph once and import its restricted fixture settings in
 the current PowerShell process before running database tests:
@@ -62,6 +64,12 @@ git diff --check
 
 Use unique MSBuild binlogs and isolated artifacts paths for concurrent agent
 builds. Design-time model checks must not connect to a real installation.
+
+The mounted-shell regressions exercise each client's real router with synthetic
+HTTP responses, including empty organizations, organization/first-project
+creation, equal local project IDs across organizations, and deferred default
+redirects. They verify route-boundary ordering, not SQL provisioning or live
+browser acceptance.
 
 For live Aspire tests, stop the exact prior graph before refreshing child
 outputs. The current hosting SDK can resolve API and browser child projects

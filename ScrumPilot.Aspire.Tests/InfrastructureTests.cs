@@ -1,5 +1,6 @@
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
+using Aspire.Hosting.DevTunnels;
 using Aspire.Hosting.Testing;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
@@ -43,10 +44,100 @@ public sealed class InfrastructureTests(ITestOutputHelper output)
         Assert.Equal(2, builder.Resources.OfType<BlazorWasmAppResource>().Count());
         Assert.Contains(builder.Resources, r => r.Name == "web-gateway");
         Assert.Contains(builder.Resources, r => r.Name == "fluentweb-gateway");
+        Assert.All(builder.Resources.Where(r => r.Name.EndsWith("-gateway", StringComparison.Ordinal)),
+            resource => Assert.IsType<global::Aspire.Hosting.Dotnet.DotnetProjectResource>(resource));
         var image = Assert.Single(builder.Resources.OfType<SqlServerServerResource>())
             .Annotations.OfType<ContainerImageAnnotation>().Single();
         Assert.StartsWith("2025-", image.Tag);
         Assert.DoesNotContain(builder.Resources, r => r.Name.StartsWith(InfrastructureGraph.CatalogPrefix));
+    }
+
+    [Theory]
+    [InlineData(null, null, 5299, 7380)]
+    [InlineData(15299, 17380, 15299, 17380)]
+    public async Task FluentGatewayUsesConfiguredPublicPorts(int? http, int? https, int expectedHttp, int expectedHttps)
+    {
+        var overrides = http.HasValue
+            ? new[] { "--Gateways:FluentWeb:HttpPort=" + http, "--Gateways:FluentWeb:HttpsPort=" + https }
+            : Array.Empty<string>();
+        await using var builder = await Graph(overrides);
+        var gateway = builder.Resources.Single(r => r.Name == "fluentweb-gateway");
+        var endpoints = gateway.Annotations.OfType<EndpointAnnotation>().ToArray();
+        Assert.Equal(expectedHttp, endpoints.Single(e => e.Name == "http").Port);
+        Assert.Equal(expectedHttps, endpoints.Single(e => e.Name == "https").Port);
+        Assert.All(endpoints, endpoint => Assert.True(endpoint.IsProxied));
+        var webGateway = builder.Resources.Single(r => r.Name == "web-gateway");
+        Assert.All(webGateway.Annotations.OfType<EndpointAnnotation>(), endpoint => Assert.Null(endpoint.Port));
+    }
+
+    [Theory]
+    [InlineData("HttpPort", 0)]
+    [InlineData("HttpsPort", -1)]
+    [InlineData("HttpsPort", 65536)]
+    public async Task FluentGatewayRejectsInvalidPublicPorts(string key, int port)
+    {
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await using var builder = await Graph($"--Gateways:FluentWeb:{key}={port}");
+        });
+        Assert.Contains($"Gateways:FluentWeb:{key}", exception.Message);
+    }
+
+    [Fact]
+    public async Task FluentGatewayRejectsDuplicatePublicPorts()
+    {
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await using var builder = await Graph("--Gateways:FluentWeb:HttpPort=7380");
+        });
+        Assert.Contains("must be different", exception.Message);
+    }
+
+    [Fact]
+    public async Task PublishedFluentGatewayIgnoresLocalPublicPorts()
+    {
+        await using var builder = await DistributedApplicationTestingBuilder.CreateAsync<Projects.ScrumPilot_AppHost>(
+        [
+            "--operation=publish",
+            "--Aspire:Store:Path=" + Directory.CreateTempSubdirectory("scrumpilot-aspire-graph-state-").FullName,
+            "--Gateways:FluentWeb:HttpPort=0",
+            "--Gateways:FluentWeb:HttpsPort=0"
+        ]);
+        var gateway = builder.Resources.Single(r => r.Name == "fluentweb-gateway");
+        var endpoint = Assert.Single(gateway.Annotations.OfType<EndpointAnnotation>());
+        Assert.Equal("http", endpoint.Name);
+        Assert.Null(endpoint.Port);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GitHubFeatureFlagFlowsToApiAndBothBrowsers(bool enabled)
+    {
+        await using var builder = await Graph("--Features:GitHubIntegration=" + enabled);
+        foreach (var name in new[] { "webapi", "web", "fluentweb" })
+        {
+            var environment = await Environment(builder, builder.Resources.Single(r => r.Name == name));
+            Assert.Equal(enabled.ToString().ToLowerInvariant(), environment["Features__GitHubIntegration"]);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DatabaseCommandDoesNotClaimApiListeningEndpoints(bool initialize)
+    {
+        await using var builder = await Graph(
+            "--Infrastructure:Initialize=" + initialize,
+            "--BootstrapAdmin:Email=operator@example.invalid",
+            "--BootstrapAdmin:Password=integration-only-password");
+        var migration = builder.Resources.OfType<ProjectResource>().Single(r => r.Name == "database-init");
+        var api = builder.Resources.OfType<ProjectResource>().Single(r => r.Name == "webapi");
+
+        Assert.Empty(migration.Annotations.OfType<EndpointAnnotation>());
+        Assert.Contains(api.Annotations.OfType<EndpointAnnotation>(), endpoint => endpoint.Name == "https");
+        var environment = await Environment(builder, migration);
+        Assert.Equal("Development", environment.GetValueOrDefault("ASPNETCORE_ENVIRONMENT"));
     }
 
     [Fact]
@@ -74,26 +165,116 @@ public sealed class InfrastructureTests(ITestOutputHelper output)
         Assert.Contains("Cors__AllowedOrigins__1", environment.Keys);
     }
 
-    [Fact]
-    public async Task PublishedPublicConfigurationIsValidJsonAfterExpressionExpansion()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PublishedPublicConfigurationIsValidJsonAfterExpressionExpansion(bool gitHubIntegration)
     {
         await using var builder = await Graph();
         var origin = InfrastructureGraph.Parameter(builder, "test-public-origin",
             "Public:WebOrigin", "https://example.invalid");
         foreach (var client in new[] { "web", "fluentweb" })
         {
-            var expression = InfrastructureGraph.PublicBrowserConfiguration(client, origin);
+            var expression = InfrastructureGraph.PublicBrowserConfiguration(client, origin, gitHubIntegration);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             var json = await expression.GetValueAsync(timeout.Token);
             using var config = JsonDocument.Parse(json!);
             var environment = config.RootElement.GetProperty("webAssembly").GetProperty("environment");
-            Assert.Equal(4, environment.EnumerateObject().Count());
+            Assert.Equal(5, environment.EnumerateObject().Count());
+            Assert.Equal(gitHubIntegration.ToString().ToLowerInvariant(),
+                environment.GetProperty("Features__GitHubIntegration").GetString());
             Assert.Equal($"https://example.invalid/{client}/_api/webapi",
                 environment.GetProperty("services__webapi__http__0").GetString());
             Assert.Equal("http/protobuf", environment.GetProperty("OTEL_EXPORTER_OTLP_PROTOCOL").GetString());
             Assert.DoesNotContain("signing-key", json);
             Assert.DoesNotContain("integration-private-sendgrid", json);
         }
+    }
+
+    [Fact]
+    public async Task DisabledDevTunnelsDoNotAddResources()
+    {
+        await using var builder = await Graph("--DevTunnels:Enabled=false");
+        Assert.Empty(builder.Resources.OfType<DevTunnelResource>());
+        Assert.Empty(builder.Resources.OfType<DevTunnelPortResource>());
+    }
+
+    [Theory]
+    [InlineData(false, true, "localhost", 7380, "https://localhost:7380/fluentweb/accept-invitation")]
+    [InlineData(true, false, "localhost", 7380, "https://localhost:7380/fluentweb/accept-invitation")]
+    [InlineData(true, true, "fluent.example.test", 443, "https://fluent.example.test/fluentweb/accept-invitation")]
+    public async Task InvitationLinkUsesFluentWebHttpsOrigin(
+        bool tunnelsEnabled, bool fluentTunnelEnabled, string host, int port, string expected)
+    {
+        await using var builder = await Graph($"--DevTunnels:Enabled={tunnelsEnabled}",
+            $"--DevTunnels:FluentWeb={fluentTunnelEnabled}");
+        var api = builder.Resources.Single(r => r.Name == "webapi");
+        var environment = await Environment(builder, api);
+        var expression = Assert.IsType<ReferenceExpression>(environment["SendGrid__InvitationBaseUrl"]);
+        var endpoint = Assert.IsType<EndpointReference>(Assert.Single(expression.ValueProviders));
+        Assert.Equal("fluentweb-gateway", endpoint.Resource.Name);
+        Assert.Equal(tunnelsEnabled && fluentTunnelEnabled ? "tunnel" : "https", endpoint.EndpointName);
+        endpoint.EndpointAnnotation.AllocatedEndpoint = new AllocatedEndpoint(endpoint.EndpointAnnotation, host, port);
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        Assert.Equal(new Uri(expected), new Uri((await expression.GetValueAsync(timeout.Token))!));
+    }
+
+    [Fact]
+    public async Task EnabledDevTunnelExposesSelectedHttpsEndpointsWithAuthentication()
+    {
+        await using var builder = await Graph("--DevTunnels:Enabled=true", "--DevTunnels:WebApi=false",
+            "--DevTunnels:AllowAnonymous=false", "--DevTunnels:Web=true", "--DevTunnels:FluentWeb=true");
+        var tunnel = Assert.Single(builder.Resources.OfType<DevTunnelResource>());
+        Assert.False(tunnel.Options.AllowAnonymous);
+        Assert.Equal(["devtunnel-fluentweb-gateway-https", "devtunnel-web-gateway-https"],
+            builder.Resources.OfType<DevTunnelPortResource>().Select(port => port.Name).Order());
+    }
+
+    [Fact]
+    public async Task OnlyFluentWebTunnelDashboardLinkOpensTheClientPath()
+    {
+        await using var builder = await Graph("--DevTunnels:Enabled=true",
+            "--DevTunnels:WebApi=true", "--DevTunnels:Web=true", "--DevTunnels:FluentWeb=true");
+
+        foreach (var port in builder.Resources.OfType<DevTunnelPortResource>())
+        {
+            const string origin = "https://tunnel.example.test";
+            var endpoint = new EndpointReference(port, "tunnel");
+            endpoint.EndpointAnnotation.AllocatedEndpoint =
+                new AllocatedEndpoint(endpoint.EndpointAnnotation, "tunnel.example.test", 443);
+            var url = new ResourceUrlAnnotation { Endpoint = endpoint, Url = origin };
+            var context = new ResourceUrlsCallbackContext(builder.ExecutionContext, port, [url], CancellationToken.None);
+            foreach (var annotation in port.Annotations.OfType<ResourceUrlsCallbackAnnotation>())
+                await annotation.Callback(context);
+
+            var displayedUrl = Assert.Single(context.Urls, link => link.Endpoint?.EndpointName == "tunnel");
+            Assert.Equal(new Uri(port.Name == "devtunnel-fluentweb-gateway-https" ? origin + "/fluentweb/" : origin),
+                new Uri(new Uri(origin), displayedUrl.Url));
+        }
+    }
+
+    [Fact]
+    public async Task EnabledDevTunnelCanExposeApiAnonymously()
+    {
+        await using var builder = await Graph("--DevTunnels:Enabled=true", "--DevTunnels:AllowAnonymous=true",
+            "--DevTunnels:Web=false", "--DevTunnels:FluentWeb=false");
+        Assert.True(Assert.Single(builder.Resources.OfType<DevTunnelResource>()).Options.AllowAnonymous);
+        var port = Assert.Single(builder.Resources.OfType<DevTunnelPortResource>());
+        Assert.Equal("devtunnel-webapi-https", port.Name);
+    }
+
+    [Fact]
+    public async Task PublishModeNeverModelsDevTunnels()
+    {
+        await using var builder = await DistributedApplicationTestingBuilder.CreateAsync<Projects.ScrumPilot_AppHost>(
+        [
+            "--operation=publish",
+            "--Aspire:Store:Path=" + Directory.CreateTempSubdirectory("scrumpilot-aspire-graph-state-").FullName,
+            "--DevTunnels:Enabled=true"
+        ]);
+        Assert.True(builder.ExecutionContext.IsPublishMode);
+        Assert.Empty(builder.Resources.OfType<DevTunnelResource>());
     }
 
     [Fact]

@@ -5,6 +5,7 @@ namespace ScrumPilot.FluentWeb.Services;
 /// <summary>Framework-specific lifetime adapter; transport remains UI-neutral.</summary>
 public abstract class WorkComponentBase : ComponentBase, IHandleEvent
 {
+    [Inject] protected IAppNotificationService AppNotifications { get; set; } = default!;
     [Parameter] public int OrganizationId { get; set; }
     [CascadingParameter] public WorkScope? Work { get; set; }
     [Parameter] public WorkScope? CapturedWork { get; set; }

@@ -1,5 +1,11 @@
 # Task Specifications and AI Handoff
 
+Repository-dependent task generation, specifications, approvals and handoffs
+require `Features:GitHubIntegration=true` and are disabled by default. Story
+generation and manually managed backlog tasks do not require GitHub. See the
+[feature flag](github-task-scope-enforcement.md#feature-flag-disabled-by-default)
+before enabling the task-planning workflow below.
+
 The planning hierarchy is:
 
 ```text
@@ -28,6 +34,33 @@ column limit is not the 128 KiB UTF-8 guideline/saved-problem limit. Split overl
 large stories or shorten their descriptions rather than assuming input size
 limits also apply to generated work.
 
+## Create Tasks from Existing Stories and Bugs
+
+In FluentWeb, open **Task Planning** for a project and select a committed Story
+or Bug. You can add a child task manually or request an AI preview based on the
+selected work item and current project guidelines. This flow does not require a
+configured repository, snapshot, GitHub credential, or GitHub feature enablement.
+AI proposals remain reviewable before selected tasks are saved. Proposals and
+manual prerequisites start unchecked. Select proposals and choose **Save
+selected task proposals as drafts** or **Approve selected tasks** to create
+committed work directly. Regeneration can replace AI-generated child tasks while
+preserving manually entered tasks. Task removal requires confirmation.
+
+This independent task-creation flow sends its task response JSON Schema to
+Ollama, just like repository-backed task generation. Code fences or commentary
+are rejected, not stripped or retried without schema constraints.
+
+Generated task descriptions include a copyable implementation specification
+containing the source item, project guidelines, and instructions for the
+implementation agent to review the existing system, ask exactly five
+clarifying questions before implementing, follow project conventions, and edit
+only the specific files necessary for the change.
+
+The independent task-creation API is under
+`/api/organizations/{organizationId}/projects/{projectId}/task-creation`.
+GitHub-backed repository configuration and task planning remain separate and
+are disabled by default; see the [API feature setting](api.md#guided-planning).
+
 Expected result: previews retain source/run audit and server-assigned proposal
 identities, but create **no draft or backlog PBIs before acceptance**. Acceptance
 creates work only for selected proposals; `AsDraft` controls whether those accepted
@@ -50,11 +83,15 @@ and the [review API](api.md#project-story-generation).
 2. Enter **Branch for a new immutable snapshot**, choose **Verify branch snapshot**, and select the returned commit SHA.
 3. Select 1–10 committed, non-Done stories. Enter relevant exact source paths, one per line (1–12 files; each text blob is at most 128 KiB).
 4. Choose **Generate task preview**. Review the structured proposal JSON for acceptance-criteria coverage, exact file operations, commands, documentation, and dependencies.
-5. Select proposals, optionally choose **Save as draft work**, then **Save selected task proposals**. Include prerequisite proposals referenced by selected keys.
+5. Select proposals, then choose **Save selected repository-bound task proposals as drafts** or **Approve selected repository-bound tasks**. Include prerequisite proposals referenced by selected keys. Direct acceptance does not approve the repository file scope; an Owner must approve that separately.
 
 The assembled local-AI prompt is limited to 192 KiB UTF-8; nothing is silently truncated. Secret/sensitive context paths, binary content, symlinks/submodules, and unverifiable trees are rejected. Reduce context if needed. The current UI is a JSON editor, not a visual decomposition wizard. Unaccepted task proposals do not create task PBIs; accepting creates tasks and initial specification revisions. A rejected/unchecked task proposal does not enter the sprint.
 Task-generation audit retains the exact request, instructions, and local context,
 including failed-run inputs; failure does not discard that recorded context.
+Local planning requests use Ollama's structured-output JSON Schema, derived from
+the expected response contract. Responses must contain only JSON, without code
+fences or commentary. Invalid responses fail generation rather than being
+silently repaired or sent to another provider.
 
 Child tasks inherit their story's sprint, including no sprint. Moving a story
 moves its children. A task cannot independently move out of its parent sprint.

@@ -42,17 +42,45 @@ current membership/project checks. There are no unqualified compatibility aliase
 | `/guidelines`, `/guidelines/template`, `/guidelines/history`, `/guidelines/{revisionId}/restore` | Current Markdown and immutable history/template/restore |
 | `/problem-statements` | Save, edit and archive source problems |
 | `/story-generation` | Local previews, retained inputs, selected/idempotent acceptance, explicit source linking and applicability review |
+| `/task-creation` | Repository-independent manual task creation, AI task previews/acceptance from committed Stories or Bugs, and task removal |
 | `/repository`, `/repository/snapshots` | Owner configuration, global repository reservation and immutable SHA/tree context |
 | `/task-generation/preview`, `/task-generation/accept` | Reviewable child-task proposals and selected acceptance |
 | `/tasks/{taskId}/specifications` | Immutable drafts/approval/amendment history, Markdown and JSON handoff |
 | `/dependency-graph`, `/sprints/{sprintId}/dependency-graph`, `/dependencies`, `/dependency-reviews` | Authoritative readiness, normalized prerequisites and audited reviews |
 | `/tasks/{taskId}/pull-requests`, `/repository/non-task-exceptions` | Owner task binding, check history and audited non-task exceptions |
 
+`Features:GitHubIntegration` is **false by default**. Repository, task-generation,
+task-specification (including history/export/manifest), and pull-request routes
+in this table, plus the GitHub webhook, return `404` while disabled. Guidelines,
+problem statements, story generation, ordinary backlog work, and dependency
+reviews remain available without source control. See the
+[feature flag and existing-check precautions](github-task-scope-enforcement.md#feature-flag-disabled-by-default).
+
+Failed story-generation runs retain their existing `errorCode` and may include a
+privacy-safe `errorMessage` identifying the failure. Older runs can omit the
+message; model output and project content are not included in the diagnostic.
+Story generation requests schema-constrained JSON from local Ollama using the
+story contract, including allowed priority and story-point values. Responses
+still undergo strict JSON and story-content validation; invalid output is not
+repaired or accepted automatically. Retry a failed generation with a new run.
+
 Use the contract's expected problem/PBI/repository version, guideline revision,
 specification revision, graph revision or applicability fingerprint. A `409`
 means reload/reconcile; it is not permission to guess a version. No PBIs are
 created before explicit proposal acceptance. Child tasks inherit the source
-story's sprint and do not double-count story points.
+Story or Bug's sprint and do not double-count story points.
+
+Task-generation previews send only the selected source work items and their
+existing child tasks (manual or AI-generated) as work-item context. The preview
+includes only dependency links between those existing child tasks.
+
+The `Features:GitHubIntegration` setting defaults to `false` in AppHost, API, and
+FluentWeb configuration. AppHost passes its value to both clients and the API.
+When disabled, GitHub-backed planning routes return `404`, and FluentWeb hides
+repository configuration and repository-bound planning controls. The separate
+`/task-creation` routes remain available to authorized project members and do
+not require a repository or GitHub credentials. Direct API and FluentWeb starts
+can use the same setting as a local fallback.
 
 Members with project access manage saved problems, work, draft specifications
 and dependencies. Owner-only actions include guidance changes, repository

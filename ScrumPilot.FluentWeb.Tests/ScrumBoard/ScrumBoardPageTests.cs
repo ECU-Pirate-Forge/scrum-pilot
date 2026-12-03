@@ -5,7 +5,9 @@ using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 using ScrumPilot.FluentWeb.Components.DependencyChart;
+using ScrumPilot.FluentWeb.Components.Pbi;
 using ScrumPilot.FluentWeb.Components.ScrumBoard;
 using ScrumPilot.FluentWeb.Pages;
 using ScrumPilot.FluentWeb.Services;
@@ -41,10 +43,26 @@ public class ScrumBoardPageTests : FluentFrontendTestBase
             Assert.Contains("In Review", cut.Markup);
             Assert.Contains("Done", cut.Markup);
             Assert.Contains("Implement board", cut.Markup);
+            Assert.Contains("Generate tasks", cut.Markup);
             Assert.Contains("Review API", cut.Markup);
             Assert.Contains("5 SP", cut.Markup);
             Assert.Contains("Flagged", cut.Markup);
             Assert.DoesNotContain("m" + "ud-", cut.Markup, StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
+    [Fact]
+    public void Scrum_board_selects_the_first_open_sprint()
+    {
+        RegisterBoardData(SampleItems());
+
+        using var cut = Render<ScrumPilot.FluentWeb.Pages.ScrumBoard>();
+
+        cut.WaitForAssertion(() =>
+        {
+            var request = Assert.Single(Http.Requests,
+                item => item.Path.EndsWith("/pbi/getnondraftpbis", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains("sprintId=10", request.Query);
         });
     }
 
@@ -91,9 +109,63 @@ public class ScrumBoardPageTests : FluentFrontendTestBase
         cut.WaitForAssertion(() =>
         {
             Assert.Single(Http.RequestsTo(HttpMethod.Put, "api/Pbi"));
-            Assert.Contains("Could not save the status change", cut.Markup);
+            Assert.DoesNotContain("Could not save the status change", cut.Markup);
+            Notifications.Received(1).ShowError("Could not save the status change. The card was returned to its previous column.", "Move failed");
             Assert.Contains("Implement board", cut.FindComponents<BoardLane>().First(l => l.Instance.Lane.Status == PbiStatus.ToDo).Markup);
             Assert.DoesNotContain("Implement board", cut.FindComponents<BoardLane>().First(l => l.Instance.Lane.Status == PbiStatus.Done).Markup);
+        });
+    }
+
+    [Fact]
+    public void Task_checkbox_marks_task_done_and_task_title_opens_editor()
+    {
+        var items = SampleItems();
+        items.Add(new ProductBacklogItem
+        {
+            PbiId = 3,
+            ProjectId = 42,
+            ParentStoryId = 1,
+            Type = PbiType.Task,
+            Title = "Write board tests",
+            Status = PbiStatus.ToDo,
+            IsDraft = true,
+            Priority = PbiPriority.Medium,
+            DateCreated = DateTime.UtcNow,
+            LastUpdated = DateTime.UtcNow
+        });
+        RegisterBoardData(items);
+        Http.On(HttpMethod.Put, "api/Pbi/3/status", (_, body) =>
+        {
+            var request = JsonSerializer.Deserialize<PbiStatusUpdateRequest>(
+                body!,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+            Assert.Equal(PbiStatus.Done, request.Status);
+            var updated = items.Single(item => item.PbiId == 3);
+            updated.Status = request.Status;
+            updated.IsDraft = false;
+            return MockHttpHandler.Json(updated);
+        });
+
+        using var cut = Render<ScrumPilot.FluentWeb.Pages.ScrumBoard>();
+        cut.WaitForAssertion(() => Assert.Contains("Write board tests", cut.Markup));
+
+        cut.Find("input[aria-label='Write board tests completed']").Change(true);
+        cut.WaitForAssertion(() =>
+        {
+            var request = Assert.Single(Http.RequestsTo(HttpMethod.Put, "api/Pbi/3/status"));
+            var sent = JsonSerializer.Deserialize<PbiStatusUpdateRequest>(
+                request.Body!,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+            Assert.Equal(PbiStatus.Done, sent.Status);
+        });
+
+        cut.Find("button.board-card__task-title").Click();
+        cut.WaitForAssertion(() =>
+        {
+            Assert.NotNull(cut.FindComponent<PbiDetailsDialog>());
+            Assert.Contains("Edit task", cut.Markup);
+            Assert.Contains("Task specification", cut.Markup);
+            Assert.Contains("Copy task specification", cut.Markup);
         });
     }
 
@@ -114,6 +186,7 @@ public class ScrumBoardPageTests : FluentFrontendTestBase
         Http.OnGetJson("api/Epic", new[] { new Epic { EpicId = 3, ProjectId = 42, Name = "UI" } });
         Http.OnGetJson("api/user/all", new[] { new UserSummaryDto { Id = "u1", UserName = "Ada Lovelace" } });
         Http.OnGetJson("api/Pbi/getNonDraftPbis", items);
+        Http.OnGetJson("api/Pbi/getAllPbis", items);
     }
 
     private static ProductBacklogItem JsonContentToPbi(string body) =>
@@ -181,15 +254,72 @@ public class DependencyChartPageTests : FluentFrontendTestBase
             Assert.Equal(7, chart.Instance.Graph.Revision);
             Assert.Contains("Foundation", cut.Markup);
             Assert.Contains("Dependent work", cut.Markup);
+            Assert.DoesNotContain("Arrows run from prerequisite to dependent", cut.Markup);
+            Assert.DoesNotContain("Revision 7.", cut.Markup);
         });
     }
 
-    [Fact]
-    public void MissingSprintRequiresExplicitSelection()
+    [Theory]
+    [InlineData("Live updates connected; periodic reconciliation enabled", false)]
+    [InlineData("Live subscription unavailable; periodic reconciliation enabled", true)]
+    public void Dependency_chart_hides_connected_status_but_retains_degraded_status(string status, bool visible)
     {
+        Services.GetRequiredService<IProjectWorkClient>().Status.Returns(status);
+        Http.OnGetJson("api/projects/42/sprints/10/dependency-graph",
+            new DependencyGraphDto(42, 10, 7, [], [], "", []));
+        Http.OnGetJson("api/Sprint", new[] { new Sprint { SprintId = 10, ProjectId = 42, SprintTitle = "Sprint 10" } });
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/dependency-chart?sprintId=10");
+
         using var cut = Render<DependencyChartPage>();
-        cut.WaitForAssertion(() => Assert.Contains("Choose a sprint", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<SprintDependencyView>()));
+        Assert.Equal(visible, cut.Markup.Contains(status, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void MissingOpenSprintRequiresExplicitSelection()
+    {
+        Http.OnGetJson("api/Sprint", Array.Empty<Sprint>());
+        using var cut = Render<DependencyChartPage>();
+        cut.WaitForAssertion(() => Assert.Contains("No open sprint is available", cut.Markup));
         Assert.Empty(cut.FindComponents<SprintDependencyView>());
+    }
+
+    [Fact]
+    public void DependencyChartAutomaticallySelectsFirstOpenSprint()
+    {
+        var graph = new DependencyGraphDto(42, 10, 1,
+            [new(new ProductBacklogItem { PbiId = 1, ProjectId = 42, Title = "Work" }, "Ready", false, true, false, false, [], [])],
+            [], "", []);
+        Http.OnGetJson("api/Sprint", new[]
+        {
+            new Sprint { SprintId = 10, ProjectId = 42, SprintTitle = "Open sprint", IsOpen = true },
+            new Sprint { SprintId = 11, ProjectId = 42, SprintTitle = "Later sprint", IsOpen = true }
+        });
+        Http.OnGetJson("api/projects/42/sprints/10/dependency-graph", graph);
+
+        using var cut = Render<DependencyChartPage>();
+
+        cut.WaitForAssertion(() =>
+        {
+            var chart = cut.FindComponent<SprintDependencyView>();
+            Assert.Equal(10, chart.Instance.Graph.SprintId);
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DependencySuggestionsHonorTheirDisabledByDefaultFeatureFlag(bool enabled)
+    {
+        Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<FeatureOptions>>()
+            .Value.DependencySuggestions = enabled;
+        var graph = new DependencyGraphDto(42, 10, 1,
+            [new(new ProductBacklogItem { PbiId = 1, ProjectId = 42, Title = "Work" }, "Ready", false, true, false, false, [], [])],
+            [], "", []);
+
+        using var cut = Render<SprintDependencyView>(parameters => parameters.Add(component => component.Graph, graph));
+
+        Assert.Equal(enabled, cut.FindComponents<DependencySuggestions>().Count == 1);
     }
 
     [Fact]
@@ -199,6 +329,7 @@ public class DependencyChartPageTests : FluentFrontendTestBase
             item, "Active", false, false, false, false, [], [])).ToArray(), [new(2, 1)], "", []);
         Http.On(HttpMethod.Put, "api/projects/42/dependencies", (_, _) =>
             new HttpResponseMessage(HttpStatusCode.Conflict) { Content = new StringContent("Reload the changed graph.") });
+        Http.On(HttpMethod.Get, "api/Pbi/getNonDraftPbis", (_, _) => MockHttpHandler.Json(SampleItems()));
         using var cut = Render<SprintDependencyView>(parameters => parameters.Add(component => component.Graph, graph));
         cut.FindAll("fluent-button").Last(button => button.TextContent.Trim() == "Dependencies").Click();
         await cut.InvokeAsync(() => cut.Render(parameters => parameters.Add(component => component.Graph,
@@ -209,7 +340,7 @@ public class DependencyChartPageTests : FluentFrontendTestBase
             var request = Assert.Single(Http.RequestsTo(HttpMethod.Put, "api/projects/42/dependencies"));
             var body = JsonSerializer.Deserialize<SetDependenciesRequest>(request.Body!, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
             Assert.Equal(7, body.ExpectedRevision);
-            Assert.Contains("Reload the changed graph", cut.Markup);
+            Notifications.Received(1).ShowError("Reload the changed graph.");
         });
     }
 
@@ -227,12 +358,47 @@ public class DependencyChartPageTests : FluentFrontendTestBase
         cut.Find("select").Change("Ready");
         cut.WaitForAssertion(() =>
         {
-            var definition = (string)JSInterop.Invocations["mermaidHelper.render"].Last().Arguments[1]!;
+            var definition = (string)JSInterop.Invocations["mermaidHelper.registerNative"].Last().Arguments[1]!;
             Assert.Contains("Ready work", definition);
             Assert.Contains("Completed prerequisite", definition);
             Assert.DoesNotContain("Blocked work", definition);
+            Assert.Contains("Ready work", cut.Find("svg").TextContent);
+            Assert.Contains("Completed prerequisite", cut.Find("svg").TextContent);
+            Assert.DoesNotContain("Blocked work", cut.Find("svg").TextContent);
             Assert.DoesNotContain("Blocked work", cut.Find("tbody").TextContent);
         });
+    }
+
+    [Fact]
+    public void TaskGroupingLabelsBugParentsCorrectly()
+    {
+        var task = new ProductBacklogItem
+        { PbiId = 2, ProjectId = 42, Type = PbiType.Task, ProjectNumber = 1, ParentStoryId = 5, Title = "Repair" };
+        var graph = new DependencyGraphDto(42, 10, 1,
+            [new(task, "Ready", false, true, false, false, [], [], 3, null, PbiType.Bug)], [], "", []);
+        using var cut = Render<SprintDependencyView>(parameters => parameters.Add(component => component.Graph, graph));
+        Assert.Contains("Tasks for bug #3", cut.Find("svg").TextContent);
+        Assert.Contains("Bug #3", cut.Find("tbody").TextContent);
+        Assert.Contains("Tasks for bug #3", DependencyGraphMermaid.Write(graph.Nodes, graph.Edges, graph.Revision));
+    }
+
+    [Fact]
+    public void SvgDiagramShowsPrerequisiteDirectionAndUnresolvedItems()
+    {
+        var dependent = new ProductBacklogItem { PbiId = 2, ProjectId = 42, ProjectNumber = 22, Title = "Dependent <work>" };
+        var prerequisite = new ProductBacklogItem { PbiId = 1, ProjectId = 42, ProjectNumber = 11, Title = "Prerequisite" };
+        var graph = new DependencyGraphDto(42, 10, 1,
+            [new(dependent, "Blocked", false, false, false, false, [1, 3], []),
+             new(prerequisite, "Ready", false, true, false, false, [], [])],
+            [new(2, 1), new(2, 3)], "", []);
+
+        using var cut = Render<SprintDependencyView>(parameters => parameters.Add(component => component.Graph, graph));
+        var svg = cut.Find("svg");
+        Assert.NotNull(svg.QuerySelector("path[aria-label='Story #11 Prerequisite is a prerequisite of Story #22 Dependent <work>']"));
+        Assert.NotNull(svg.QuerySelector("path[aria-label='Unresolved prerequisite is a prerequisite of Story #22 Dependent <work>']"));
+        Assert.NotNull(svg.QuerySelector("g[aria-label='Unresolved prerequisite']"));
+        Assert.Contains("Dependent &lt;work&gt;", cut.Markup);
+        Assert.NotNull(svg.QuerySelector("g[role='button'][aria-label='Story #11 Prerequisite, Ready']"));
     }
 
     private static List<ProductBacklogItem> SampleItems() =>

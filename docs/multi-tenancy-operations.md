@@ -35,11 +35,42 @@ not client input or manually enumerated AppHost databases.
 | JWT signing/issuer/audience | API | Private signing material; never a browser setting |
 | Invitation email/link settings | API | Private delivery credential; validated public link base |
 | Public API endpoint/proxy settings | Browser gateways/clients | Safe public runtime configuration only |
+| `Features:GitHubIntegration` | API and browser clients | Public flag; defaults to `false`, including repository-dependent task planning |
+| `Features:DependencySuggestions` | Browser clients | Public UI flag; defaults to `false`, hiding dependency suggestions |
+| `DevTunnels:*` | AppHost only | Local run mode only; never published or exposed to browsers |
 
 AppHost supplies these first. Direct API startup uses the same keys through
 environment variables (`ConnectionStrings__control`, for example), user-secrets
 or a protected deployment secret store. A process started outside AppHost does
 not inherit another process's resource injection automatically.
+
+### Dev tunnels
+
+To share a local run, enable [Dev Tunnels](https://learn.microsoft.com/azure/developer/dev-tunnels/overview)
+in the AppHost (`ScrumPilot.AppHost/appsettings.json`, user secrets, or
+`DevTunnels__Enabled=true`). Tunnels are disabled by default and are not used by
+publish/deploy.
+
+| Key | Default | Effect |
+|---|---|---|
+| `DevTunnels:Enabled` | `false` | Adds one `devtunnel` resource |
+| `DevTunnels:WebApi` / `Web` / `FluentWeb` | `true` | Tunnels the HTTPS endpoint of `webapi`, `web-gateway` or `fluentweb-gateway` |
+| `DevTunnels:AllowAnonymous` | `false` | Allows public access; otherwise only the signed-in tunnel owner can open the URLs |
+| `DevTunnels:TunnelId` | generated | Reuses a stable tunnel ID across runs |
+
+Aspire installs the `devtunnel` CLI and prompts for login when needed. The
+dashboard shows each port's public URL. The FluentWeb tunnel's dashboard link
+opens `/fluentweb/` directly. Browsers reach the API through each
+gateway's `/{client}/_api/webapi` proxy on the origin opened in the browser,
+even if the gateway advertises a localhost address. You only need to tunnel
+the API itself for direct external callers. New invitation emails use
+`/fluentweb/accept-invitation` on the FluentWeb HTTPS tunnel when enabled,
+or the local FluentWeb HTTPS gateway otherwise. API CORS keeps its local
+gateway origins. If recipients aren't signed in, FluentWeb opens the sign-in
+form and returns them to the invitation afterward. Recipients must have access
+to the tunnel and use a confirmed ScrumPilot email matching the invitation.
+Prefer authenticated tunnels, and enable anonymous access only for data that
+is safe to expose.
 
 Never commit private values or copy them into WebAssembly `wwwroot` settings,
 Docker build arguments, screenshots, telemetry, publish bundles or CI artifacts.
@@ -113,16 +144,49 @@ Verify actual permissions using separate identities before production. A
 successful local administrator test does not prove runtime least privilege.
 Revoke access explicitly when decommissioning an installation.
 
-Tenant catalogs use immutable trusted keys, not organization names. Normal opens
-verify registered organization/key metadata and fail closed for absent, wrong
-or incompatible storage. Never repair an unavailable organization by changing a
-connection to another catalog or manually clearing registry/fence fields.
+New tenant catalogs use `scrumpilot_org_<slug>`, where the slug lowercases ASCII
+letters and digits, replaces runs of other characters with `_`, and trims
+leading/trailing separators. Empty slugs, names exceeding SQL Server's
+128-character catalog limit, and reserved or existing catalog names are rejected.
+The registry persists the catalog name: changing an organization's display name
+does not rename its database. The separate immutable GUID storage key still
+identifies tenant metadata, locks and backup artifacts. Normal opens verify that
+identity and fail closed for absent, wrong or incompatible storage.
+
+Existing organizations continue using their GUID-named catalogs until explicitly
+converted. Before conversion, confirm the exact SQL instance, control database,
+organization IDs, source and destination catalog names, backups, and backup
+mount. Run the control migration first; stop normal traffic and keep the API
+process stopped while using the operator command for each active organization:
+
+```powershell
+dotnet run --project .\ScrumPilot.API\ScrumPilot.API.csproj -- --rename-organization-catalog <organization-id>
+```
+
+Provide the same private connection and backup configuration used by the
+installation. The command reserves the destination, fences work, verifies
+identity, takes a backup, renames the database, and activates the mapping. It
+refuses collisions and does not drop another database. On interruption, leave
+the durable fence in place, inspect the operation error and retry the same
+command; do not clear registry or recovery fields manually. If both catalogs
+exist or neither exists, operator investigation is required. Deleted or
+otherwise unavailable organizations require their normal lifecycle recovery
+before conversion. Existing backups retain their GUID-keyed artifact names.
 
 ## Organization lifecycle and authorization
 
 Global Admin creates organizations and performs platform purge, but needs
 membership for work. Owners manage membership and implicitly access local projects;
-Members need grants tied to the current membership instance. The final Owner
+Members need grants tied to the current membership instance. In FluentWeb,
+an organization Owner can open **Manage Organization**, find the member by
+username under **<project name> access**, and select **Grant access**. Accepting
+an invitation joins the organization but does not grant project access.
+If email delivery is blocked, an Owner can use **Manage Organization > Members >
+Pending invitations > Copy invite link** in FluentWeb. Creating the link replaces
+the previous link without sending email. Share it privately with the intended
+recipient, who must still sign in with the invited email address. The link uses
+the configured `SendGrid:InvitationBaseUrl` and expires after 72 hours.
+The final Owner
 cannot leave, be removed, or be demoted.
 
 Creation durably records provisioning state before external database work.

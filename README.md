@@ -14,22 +14,30 @@ AI-assisted Scrum project management for multi-organization teams, built with
 - Invitations, project access, provisioning/retry, and 30-day deletion/restore.
 - SQL Server backup/recovery and retention-gated permanent purge.
 - Versioned project Markdown guidelines and persisted problem-to-story lineage.
-- AI-generated child-task specifications with reviewed implementation, test and
-  documentation file scopes, immutable approvals and portable handoffs.
+- Optional AI-generated child-task specifications with reviewed implementation,
+  test and documentation file scopes, immutable approvals and portable handoffs
+  (GitHub integration feature flag; disabled by default).
 - Live sprint dependency graphs with readiness, completion/reopen propagation
   and audited dependency reviews.
-- GitHub App task-scope checks with durable publication recovery.
+- Optional GitHub App task-scope checks with durable publication recovery
+  (disabled by default).
 
-Both **MudBlazor Web** and **FluentWeb** are supported. FluentWeb must reach
-reviewed functional, visualization, and presentation parity before Web is retired.
+Both **MudBlazor Web** and **FluentWeb** are supported. MudBlazor Web is
+deprecated; FluentWeb is the preferred client. Retirement still requires
+reviewed functional, visualization, and presentation parity.
 
 ## Guided planning
 
 In FluentWeb, select an organization/project, paste the project's Markdown
 architecture and standards, save a problem statement, and review generated
-stories before accepting them. Generate child tasks, inspect their exact file
-operations and verification steps, and obtain Owner scope approval before an AI
-agent implements them. A Ready graph node does not itself authorize file edits.
+stories before accepting them. Story generation and ordinary backlog tasks do
+not require source control. Repository-dependent **Task Planning** is disabled
+by default with `Features:GitHubIntegration=false`.
+
+When that feature is explicitly enabled, generate child tasks, inspect their
+exact file operations and verification steps, and obtain Owner scope approval
+before an AI agent implements them. A Ready graph node does not itself authorize
+file edits.
 
 The [40-section guidelines template](docs/templates/ai-agent-project-guidelines.md)
 is copy/paste guidance for a project, not a hard-coded ScrumPilot technology
@@ -64,8 +72,9 @@ default organization/project selections.
 
 ## Getting started
 
-Prerequisites: the .NET SDK selected by [global.json](global.json), a compatible
-Aspire CLI, a Linux-container runtime for local SQL Server 2025, and an existing
+Prerequisites: the SDKs selected by [the solution](global.json) and
+[the AppHost](ScrumPilot.AppHost/global.json), a compatible Aspire CLI,
+a Linux-container runtime for local SQL Server 2025, and an existing
 host Ollama installation for AI. SQL Server 2025 can also be supplied externally.
 Browser-interoperability tests use Node.js 22+ with its built-in test runner;
 there is no root npm dependency restore.
@@ -103,7 +112,7 @@ ordinary Scrum work.
 | [Data](ScrumPilot.Data/README.md) | EF Core contexts, SQL Server migrations and operations |
 | [Shared](ScrumPilot.Shared/README.md) | Domain models and API contracts |
 | [Client](ScrumPilot.Client/README.md) | UI-neutral tenant routes and request lifetimes |
-| [Web](ScrumPilot.Web/README.md) | Supported MudBlazor client |
+| [Web](ScrumPilot.Web/README.md) | Deprecated, supported MudBlazor client |
 | [FluentWeb](ScrumPilot.FluentWeb/README.md) | Fluent UI client and visualizations |
 | [ServiceDefaults](ScrumPilot.ServiceDefaults/README.md) | Server discovery, health, resilience, telemetry |
 | [UnitTests](ScrumPilot.UnitTests/README.md) | Backend, SQL Server, and MudBlazor tests |

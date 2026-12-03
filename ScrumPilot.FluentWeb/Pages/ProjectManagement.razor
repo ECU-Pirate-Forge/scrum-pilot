@@ -41,6 +41,7 @@
 
             <ProjectDetailsPanel Project="_selectedProject"
                                  IsOwner="IsOwner"
+                                 CanManageSprints="CanManageSprints"
                                  IsSaving="_saving"
                                  Sprints="_sprints"
                                  Epics="_epics"
@@ -74,6 +75,7 @@
     private bool _disposed;
 
     private bool IsOwner => OrganizationState.SelectedOrganization?.Role == OrganizationRole.Owner;
+    private bool CanManageSprints => OrganizationState.SelectedOrganization?.Role is OrganizationRole.Owner or OrganizationRole.Member;
 
     protected override async Task OnInitializedAsync()
     {
@@ -126,7 +128,6 @@
         {
             Logger.LogError(ex, "Failed to load projects for organization {OrganizationId}", organizationId);
             _loadError = "Unable to load projects for the selected organization.";
-            Notifications.ShowError(_loadError);
         }
         finally
         {

@@ -1,9 +1,10 @@
 # Architecture
 
 ScrumPilot runs an ASP.NET Core API with two supported Blazor WebAssembly clients:
-MudBlazor Web and FluentWeb. Both use the same organization-qualified REST and
-SignalR contracts. FluentWeb does not replace Web until functional, visualization,
-and presentation parity have been reviewed.
+MudBlazor Web and FluentWeb. MudBlazor Web is deprecated but remains supported;
+FluentWeb is preferred. Both use the same organization-qualified REST and SignalR
+contracts. Web is not retired until functional, visualization, and presentation
+parity have been reviewed.
 
 ## Resource and configuration ownership
 
@@ -58,6 +59,8 @@ create missing databases or fall back to another catalog.
 
 Each browser tab treats its URL as authoritative. Shared client request scopes
 capture organization/project, cancel on navigation, and reject late results.
+Layouts mount routed pages only after resolving that exact URL; router updates
+and default redirects must not mount work under a missing or previous scope.
 Only deliberate settings changes persist account-wide default selections.
 Poker uses organization/project composite keys and invocation-scoped contexts.
 The project-work hub follows the same organization-qualified invocation boundary.
@@ -70,6 +73,11 @@ Local Ollama is the only inference implementation. Business story-generation
 logic depends on `IChatClient`, so a later adapter can be introduced through DI.
 Provider calls do not own a database context, and authorization is rechecked
 before generated work is returned or saved.
+
+Task creation is independent of GitHub repository context: authorized project
+members can manually add tasks or preview and accept AI-generated tasks from
+committed Stories or Bugs. GitHub-backed task planning is a separate, disabled-
+by-default feature controlled by `Features:GitHubIntegration`.
 
 Provisioning, schema changes, backup/recovery, and purge use durable operation
 states. Maintenance is persisted before connections are evicted and work is

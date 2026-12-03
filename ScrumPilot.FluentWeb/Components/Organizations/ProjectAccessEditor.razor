@@ -14,7 +14,7 @@
     else
     {
         <FluentDataGrid TGridItem="ProjectMemberAccessDto" Items="@_members.AsQueryable()" GridTemplateColumns="1fr 1fr auto" Class="management-grid">
-            <PropertyColumn Property="@(member => member.UserId)" Title="User" Sortable="true" />
+            <PropertyColumn Property="@(member => member.UserName ?? "Unknown user")" Title="User" Sortable="true" />
             <TemplateColumn Title="Access" Context="member">@AccessText(member)</TemplateColumn>
             <TemplateColumn Title="Actions" Context="member">
                 @if (CanManage)
@@ -95,13 +95,20 @@
                 ? await Http.PutAsJsonAsync($"api/projects/{key.ProjectId}/members/{Uri.EscapeDataString(member.UserId)}", new SetProjectAccessRequest(true))
                 : await Http.DeleteAsync($"api/projects/{key.ProjectId}/members/{Uri.EscapeDataString(member.UserId)}");
             if (!IsCurrent(key, generation)) return;
-            if (!response.IsSuccessStatusCode) _error = "Unable to update project access.";
-            else await LoadAsync(key);
+            if (!response.IsSuccessStatusCode)
+            {
+                if (IsCurrent(key, generation)) AppNotifications.ShowError("Unable to update project access.");
+            }
+            else
+            {
+                if (IsCurrent(key, generation)) AppNotifications.ShowSuccess(grant ? "Project access granted." : "Project access removed.");
+                await LoadAsync(key);
+            }
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Unable to update project access for project {ProjectId}", key.ProjectId);
-            if (IsCurrent(key, generation)) _error = "Unable to update project access.";
+            if (IsCurrent(key, generation)) AppNotifications.ShowError("Unable to update project access.");
         }
     }
 

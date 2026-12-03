@@ -36,7 +36,10 @@ public record RenameOrganizationRequest(string Name);
 /// <param name="Role">Role assigned when the invitation is accepted.</param>
 public record InviteOrganizationMemberRequest(
     string Email,
-    [property: JsonRequired] OrganizationRole Role);
+    [property: JsonRequired] OrganizationRole Role,
+    int? DefaultOrganizationId = null,
+    int? DefaultProjectId = null,
+    string? Password = null);
 
 /// <summary>Request to change an organization member's role.</summary>
 /// <param name="Role">New role for the member.</param>
@@ -49,18 +52,28 @@ public record AcceptOrganizationInvitationRequest(string Token);
 
 /// <summary>Result returned after an organization invitation is accepted.</summary>
 /// <param name="OrganizationId">Identifier of the organization the user joined.</param>
-public record AcceptedOrganizationDto(int OrganizationId);
+/// <param name="DefaultProjectId">Project selected after acceptance, when configured.</param>
+/// <param name="DefaultOrganizationId">Organization selected after acceptance, when configured.</param>
+public record AcceptedOrganizationDto(
+    int OrganizationId,
+    int? DefaultProjectId = null,
+    int? DefaultOrganizationId = null);
 
 /// <summary>Public projection of an organization member.</summary>
 /// <param name="OrganizationId">Organization identifier.</param>
 /// <param name="UserId">Member's Identity identifier.</param>
 /// <param name="Role">Member's organization role.</param>
 /// <param name="JoinedAt">UTC date and time when the member joined.</param>
+/// <param name="UserName">Member's account username, when available.</param>
 public record OrganizationMemberDto(
     int OrganizationId,
     string UserId,
     OrganizationRole Role,
-    DateTime JoinedAt);
+    DateTime JoinedAt,
+    string? UserName = null);
+
+/// <summary>One-time response containing a replacement pending invitation and its shareable link.</summary>
+public sealed record OrganizationInvitationLinkResponse(OrganizationInvitationDto Invitation, string Url);
 
 /// <summary>Public projection of an organization invitation without secret token data.</summary>
 /// <param name="OrganizationInvitationId">Invitation identifier.</param>
@@ -74,6 +87,8 @@ public record OrganizationMemberDto(
 /// <param name="AcceptedAt">UTC acceptance date and time, when accepted.</param>
 /// <param name="LastSentAt">UTC date and time of the most recent delivery attempt.</param>
 /// <param name="DeliveryError">Error from the most recent failed delivery attempt.</param>
+/// <param name="DefaultOrganizationId">Organization selected for the recipient after acceptance.</param>
+/// <param name="DefaultProjectId">Project selected for the recipient after acceptance.</param>
 public record OrganizationInvitationDto(
     int OrganizationInvitationId,
     int OrganizationId,
@@ -85,4 +100,6 @@ public record OrganizationInvitationDto(
     DateTime ExpiresAt,
     DateTime? AcceptedAt,
     DateTime? LastSentAt,
-    string? DeliveryError);
+    string? DeliveryError,
+    int? DefaultOrganizationId = null,
+    int? DefaultProjectId = null);

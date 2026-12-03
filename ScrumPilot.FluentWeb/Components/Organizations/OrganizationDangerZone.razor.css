@@ -1,14 +1,17 @@
-.organization-card, .danger-zone {
-    display: grid;
-    gap: var(--spacingVerticalM);
-}
-.inline-editor {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--spacingHorizontalM);
-    align-items: end;
-}
 .danger-zone {
     border: 1px solid var(--colorPaletteRedBorder1, var(--colorNeutralStroke1));
 }
-@media (max-width: 700px) { .inline-editor { grid-template-columns: 1fr; } }
+.danger-zone-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacingHorizontalM);
+    margin-top: var(--spacingVerticalM);
+}
+.danger-zone-actions ::deep .danger-action::part(control) {
+    background: var(--colorPaletteRedBackground1);
+    color: var(--colorPaletteRedForeground1);
+    border-color: var(--colorPaletteRedBorder1);
+}
+.danger-zone-actions ::deep .danger-action:not([disabled]):hover::part(control) {
+    background: var(--colorPaletteRedBackground2);
+}

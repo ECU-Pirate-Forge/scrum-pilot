@@ -1,5 +1,6 @@
 @page "/organization-management"
 @page "/organizations/{OrganizationId:int}/organization-management"
+@attribute [Authorize]
 @implements IDisposable
 @using System.Security.Claims
 @using ScrumPilot.FluentWeb.Components.Organizations
@@ -13,64 +14,85 @@
 <PageTitle>Organization Management</PageTitle>
 
 <div class="organization-management-page">
-    <AppPageHeader Title="Organization Management" Subtitle="Manage organization details, members, project access and lifecycle." />
+    <AppPageHeader Title="@(_selected?.Name ?? "Organization Management")" Subtitle="Manage organization details, members, project access and lifecycle." />
     @if (OrganizationId == 0)
     {
-        <h2>Organization directory</h2>
-        @foreach (var organization in _organizations)
-        {
-            <FluentCard>
-                <h3>@organization.Name</h3>
-                <FluentAnchorButton Href="@OrganizationRoutes.Page(organization.OrganizationId, "backlog")">Open work</FluentAnchorButton>
-                <FluentAnchorButton Href="@OrganizationRoutes.Page(organization.OrganizationId, "organization-management")">Manage organization</FluentAnchorButton>
-                @if (_operations.TryGetValue(organization.OrganizationId, out var operation))
-                {
-                    <p>Storage status: @operation.State</p>
-                    @if (operation.Error is not null)
-                    {
-                        <FluentMessageBar Intent="MessageBarIntent.Warning">Organization storage is unavailable. An administrator can retry provisioning.</FluentMessageBar>
-                    }
-                    @if (_isAdmin && operation.State is "Failed" or "Provisioning")
-                    {
-                        <FluentButton data-action="@($"retry-provisioning-{organization.OrganizationId}")" OnClick="@(() => RetryProvisioningAsync(organization.OrganizationId))">Retry provisioning</FluentButton>
-                    }
-                }
-            </FluentCard>
-        }
-    }
-
-    @if (_isAdmin)
-    {
-        <FluentCard Class="org-create-card">
-            <FluentText Tag="TextTag.H2" Size="TextSize.Size500" Weight="TextWeight.Semibold">Create organization</FluentText>
-            <label>Organization name <FluentTextInput @bind-Value="_newName" Required="true" /></label>
-            <FluentCheckbox @bind-Value="_useCurrentUser" Label="Make me the initial owner" />
-            @if (!_useCurrentUser)
-            {
-                <div class="owner-search">
-                    <label>Search initial owner by username or email <FluentTextInput @bind-Value="_ownerQuery" /></label>
-                    <FluentButton Appearance="ButtonAppearance.Outline" OnClick="SearchOwnersAsync">Search users</FluentButton>
+        <div class="organization-directory-layout">
+            <section class="sp-panel organization-directory-list" aria-label="Organization directory">
+                <div class="organization-management-heading">
+                    <span class="organization-management-step">1</span>
+                    <div>
+                        <h2>Organization directory</h2>
+                        <p>Open work or manage organization membership and access.</p>
+                    </div>
                 </div>
-                @if (!string.IsNullOrWhiteSpace(_searchFeedback))
+                @foreach (var organization in _organizations)
                 {
-                    <FluentMessageBar Intent="MessageBarIntent.Info">@_searchFeedback</FluentMessageBar>
-                }
-                <label>Initial owner user ID
-                    <select @bind="_initialOwnerId">
-                        <option value="">Select a user</option>
-                        @foreach (var user in _ownerResults)
+                    <FluentCard>
+                        <h3>@organization.Name</h3>
+                        <div class="organization-directory-actions">
+                            <FluentAnchorButton Href="@OrganizationRoutes.Page(organization.OrganizationId, "backlog")">Open work</FluentAnchorButton>
+                            <FluentAnchorButton Href="@OrganizationRoutes.Page(organization.OrganizationId, "organization-management")">Manage organization</FluentAnchorButton>
+                        </div>
+                        @if (_operations.TryGetValue(organization.OrganizationId, out var operation))
                         {
-                            <option value="@user.Id">@user.UserName (@user.Email)</option>
+                            <p>Storage status: @operation.State</p>
+                            @if (operation.Error is not null)
+                            {
+                                <FluentMessageBar Intent="MessageBarIntent.Warning">Organization storage is unavailable. An administrator can retry provisioning.</FluentMessageBar>
+                            }
+                            @if (_isAdmin && operation.State is "Failed" or "Provisioning")
+                            {
+                                <FluentButton data-action="@($"retry-provisioning-{organization.OrganizationId}")" OnClick="@(() => RetryProvisioningAsync(organization.OrganizationId))">Retry provisioning</FluentButton>
+                            }
                         }
-                    </select>
-                </label>
-            }
-            else
+                    </FluentCard>
+                }
+            </section>
+            @if (_isAdmin)
             {
-                <p class="sp-muted">Initial owner user ID: your authenticated account</p>
+                <aside class="sp-panel org-create-card">
+                    <div class="organization-management-heading">
+                        <span class="organization-management-step">2</span>
+                        <div>
+                            <h2>Create organization</h2>
+                            <p>Provision a new organization and assign its initial owner.</p>
+                        </div>
+                    </div>
+                    <label>Organization name <FluentTextInput @bind-Value="_newName" Required="true" /></label>
+                    <FluentCheckbox @bind-Value="_useCurrentUser" Label="Make me the initial owner" />
+                    @if (!_useCurrentUser)
+                    {
+                        <div class="owner-search">
+                            <label>Search initial owner by username or email <FluentTextInput @bind-Value="_ownerQuery" /></label>
+                            <FluentButton Appearance="ButtonAppearance.Outline" OnClick="SearchOwnersAsync">Search users</FluentButton>
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(_searchFeedback))
+                        {
+                            <FluentMessageBar Intent="MessageBarIntent.Info">@_searchFeedback</FluentMessageBar>
+                        }
+                        <label>Initial owner user ID
+                            <select @bind="_initialOwnerId">
+                                <option value="">Select a user</option>
+                                @foreach (var user in _ownerResults)
+                                {
+                                    <option value="@user.Id">@user.UserName (@user.Email)</option>
+                                }
+                            </select>
+                        </label>
+                    }
+                    else
+                    {
+                        <p class="sp-muted">Initial owner user ID: your authenticated account</p>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_createError))
+                    {
+                        <FluentMessageBar Intent="MessageBarIntent.Error">@_createError</FluentMessageBar>
+                    }
+                    <FluentButton Appearance="ButtonAppearance.Primary" OnClick="CreateAsync">Create organization</FluentButton>
+                </aside>
             }
-            <FluentButton Appearance="ButtonAppearance.Primary" OnClick="CreateAsync">Create organization</FluentButton>
-        </FluentCard>
+        </div>
     }
 
     @if (!string.IsNullOrWhiteSpace(_error))
@@ -84,16 +106,36 @@
     else if (_selected is not null)
     {
         <OrganizationDetails Organization="_selected" OrganizationChanged="UpdateSelected" />
-        <OrganizationMembers OrganizationId="_selected.OrganizationId" CanManage="@(_selected.Role == OrganizationRole.Owner)" />
-        <FluentMessageBar Intent="MessageBarIntent.Info">Members need explicit project grants. After backup recovery, member grants must be reviewed and reissued before work access is restored.</FluentMessageBar>
-        @foreach (var project in _projects)
-        {
-            <FluentCard Class="project-access-card">
-                <FluentText Tag="TextTag.H2" Size="TextSize.Size500" Weight="TextWeight.Semibold">@project.ProjectName access</FluentText>
-                <ProjectAccessEditor ProjectId="project.ProjectId" CanManage="@(_selected.Role == OrganizationRole.Owner)" />
-            </FluentCard>
-        }
-        <OrganizationDangerZone Organization="_selected" Changed="ReloadAsync" />
+        <section class="organization-management-membership" aria-label="Organization membership and project access">
+            <FluentTabs>
+                <FluentTab Header="Members">
+                    <OrganizationMembers OrganizationId="_selected.OrganizationId" CanManage="@(_selected.Role == OrganizationRole.Owner)" />
+                </FluentTab>
+                <FluentTab Header="Project access">
+                    <div class="organization-project-access">
+                        <FluentMessageBar Intent="MessageBarIntent.Info">Members need explicit project grants. After backup recovery, member grants must be reviewed and reissued before work access is restored.</FluentMessageBar>
+                        @if (_projects.Count == 0)
+                        {
+                            <AppEmptyState Title="No projects" Message="This organization has no projects to manage access for." Icon="@(new Icons.Regular.Size24.Folder())" />
+                        }
+                        else
+                        {
+                            <FluentTabs>
+                                @foreach (var project in _projects)
+                                {
+                                    <FluentTab Header="@project.ProjectName">
+                                        <ProjectAccessEditor @key="project.ProjectId" ProjectId="project.ProjectId" CanManage="@(_selected.Role == OrganizationRole.Owner)" />
+                                    </FluentTab>
+                                }
+                            </FluentTabs>
+                        }
+                    </div>
+                </FluentTab>
+            </FluentTabs>
+        </section>
+        <section class="organization-management-lifecycle" aria-label="Organization lifecycle">
+            <OrganizationDangerZone Organization="_selected" Changed="ReloadAsync" />
+        </section>
     }
 
     @if (_deletedOrganizations.Count > 0)
@@ -126,6 +168,7 @@
     private List<UserSummaryDto> _ownerResults = [];
     private string _newName = string.Empty;
     private string? _error;
+    private string? _createError;
     private string? _searchFeedback;
     private CancellationTokenSource? _cancellation;
     private bool _disposed;
@@ -160,11 +203,15 @@
         var token = cancellation.Token;
         try
         {
-            var organizations = await Http.GetFromJsonAsync<List<OrganizationSummaryDto>>("api/organizations", token) ?? [];
+            var organizations = await GetJsonWithRetryAsync<List<OrganizationSummaryDto>>("api/organizations", token) ?? [];
             if (_disposed || cancellation != _cancellation) return;
             _organizations = organizations.Where(x => !x.IsDeleted).ToList();
             _selected = organizations.FirstOrDefault(x => x.OrganizationId == OrganizationId && !x.IsDeleted);
-            _projects = _selected is null ? [] : await Http.GetFromJsonAsync<List<Project>>($"api/organizations/{_selected.OrganizationId}/projects", token) ?? [];
+            _projects = _selected is null
+                ? []
+                : await GetJsonWithRetryAsync<List<Project>>(
+                    $"api/organizations/{_selected.OrganizationId}/projects",
+                    token) ?? [];
             if (_disposed || cancellation != _cancellation) return;
             if (_isAdmin && OrganizationId == 0)
             {
@@ -182,7 +229,9 @@
                 }
                 _operations = operations;
             }
-            _deletedOrganizations = await Http.GetFromJsonAsync<List<OrganizationSummaryDto>>("api/organizations/deleted", token) ?? [];
+            _deletedOrganizations = await GetJsonWithRetryAsync<List<OrganizationSummaryDto>>(
+                "api/organizations/deleted",
+                token) ?? [];
             if (_disposed || cancellation != _cancellation) return;
             _error = null;
         }
@@ -192,8 +241,47 @@
         {
             Logger.LogError(ex, "Unable to load organization management");
             _error = "Unable to load organization management.";
-            Notifications.ShowError(_error);
         }
+    }
+
+    private async Task<T?> GetJsonWithRetryAsync<T>(
+        string requestUri,
+        CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; attempt <= 3; attempt++)
+        {
+            try
+            {
+                using var response = await Http.GetAsync(requestUri, cancellationToken);
+                if (response.IsSuccessStatusCode)
+                    return await response.Content.ReadFromJsonAsync<T>(cancellationToken);
+
+                if (response.StatusCode is not (
+                    System.Net.HttpStatusCode.RequestTimeout
+                    or System.Net.HttpStatusCode.BadGateway
+                    or System.Net.HttpStatusCode.ServiceUnavailable
+                    or System.Net.HttpStatusCode.GatewayTimeout)
+                    || attempt == 3)
+                {
+                    throw new HttpRequestException(
+                        $"Request failed with HTTP status {(int)response.StatusCode}.",
+                        null,
+                        response.StatusCode);
+                }
+            }
+            catch (HttpRequestException exception)
+                when (attempt < 3
+                      && exception.StatusCode is
+                          System.Net.HttpStatusCode.RequestTimeout
+                          or System.Net.HttpStatusCode.BadGateway
+                          or System.Net.HttpStatusCode.ServiceUnavailable
+                          or System.Net.HttpStatusCode.GatewayTimeout)
+            {
+            }
+
+            await Task.Delay(attempt * 250, cancellationToken);
+        }
+        throw new HttpRequestException("Request remained unavailable after retries.");
     }
 
     private async Task RetryProvisioningAsync(int organizationId)
@@ -208,7 +296,7 @@
                 if (_disposed || cancellation != _cancellation) return;
                 if (!response.IsSuccessStatusCode)
                 {
-                    _error = "Unable to retry organization provisioning.";
+                    Notifications.ShowError("Unable to retry organization provisioning.");
                     return;
                 }
                 await ReloadAsync();
@@ -216,7 +304,7 @@
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
             catch (HttpRequestException)
             {
-                if (!_disposed && cancellation == _cancellation) _error = "Unable to retry organization provisioning.";
+                if (!_disposed && cancellation == _cancellation) Notifications.ShowError("Unable to retry organization provisioning.");
             }
         }
 
@@ -224,17 +312,17 @@
 
     private async Task CreateAsync()
     {
-        _error = null;
+        _createError = null;
         var ownerId = _useCurrentUser ? _currentUserId : _initialOwnerId.Trim();
         if (string.IsNullOrWhiteSpace(_newName) || string.IsNullOrWhiteSpace(ownerId))
         {
-            _error = "Organization name and initial owner are required.";
+            _createError = "Organization name and initial owner are required.";
             return;
         }
         try
         {
             var response = await Http.PostAsJsonAsync("api/organizations", new CreateOrganizationRequest(_newName.Trim(), ownerId));
-            if (!response.IsSuccessStatusCode) { _error = "Unable to create the organization."; return; }
+            if (!response.IsSuccessStatusCode) { Notifications.ShowError("Unable to create the organization."); return; }
             _newName = string.Empty;
             Notifications.ShowSuccess("Organization created.");
             await ReloadAsync();
@@ -242,7 +330,7 @@
         catch (Exception ex)
         {
             Logger.LogError(ex, "Unable to create organization");
-            _error = "Unable to create the organization.";
+            Notifications.ShowError("Unable to create the organization.");
         }
     }
 
@@ -264,7 +352,7 @@
         {
             Logger.LogError(ex, "Unable to search users");
             _ownerResults = [];
-            _searchFeedback = "Unable to search users.";
+            Notifications.ShowError("Unable to search users.");
         }
     }
 

@@ -43,6 +43,19 @@ window.mermaidHelper = {
             throw e;
         }
     },
+    registerNative: function (containerId, definition, originalViewBox) {
+        const container = document.getElementById(containerId);
+        const graph = container?.querySelector('svg');
+        if (!container?.isConnected || !graph) return null;
+        const owner = ++this._sequence;
+        this._renders.set(container, owner);
+        graph.onkeydown = event => {
+            if (event.key === ' ' && event.target.getAttribute('role') === 'button') event.preventDefault();
+        };
+        container.dataset.originalViewBox = originalViewBox;
+        container.dataset.definition = definition;
+        return owner;
+    },
     viewport: function (containerId, action, renderToken) {
         const container = document.getElementById(containerId);
         if (!container?.isConnected || this._renders.get(container) !== renderToken) return;
@@ -102,6 +115,15 @@ window.mermaidHelper = {
         const handler = window.mermaidHelper.focusObservers.get(id);
         if (handler) window.removeEventListener('focus', handler);
         window.mermaidHelper.focusObservers.delete(id);
+    },
+    copyText: async function (text) {
+        if (!navigator.clipboard?.writeText) return false;
+        try {
+            await navigator.clipboard.writeText(text);
+            return true;
+        } catch {
+            return false;
+        }
     },
     downloadText: function (filename, text) {
         const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));

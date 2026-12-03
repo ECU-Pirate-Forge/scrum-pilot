@@ -37,8 +37,8 @@ public sealed class TaskGenerationService(OrganizationContext db, LocalPlanningA
         var snapshot = await db.RepositorySnapshots.SingleOrDefaultAsync(item => item.ProjectId == projectId
             && item.RepositorySnapshotId == request.RepositorySnapshotId, ct) ?? throw new KeyNotFoundException();
         var project = await db.Projects.SingleAsync(item => item.ProjectId == projectId, ct);
-        var guidance = await db.ProjectGuidelinesRevisions.AsNoTracking().SingleOrDefaultAsync(item =>
-            item.ProjectId == projectId && item.ProjectGuidelinesRevisionId == project.CurrentGuidelinesRevisionId, ct);
+        // var guidance = await db.ProjectGuidelinesRevisions.AsNoTracking().SingleOrDefaultAsync(item =>
+        //     item.ProjectId == projectId && item.ProjectGuidelinesRevisionId == project.CurrentGuidelinesRevisionId, ct);
         if (request.SourcePaths is null || request.SourcePaths.Length == 0) throw new ArgumentException("Select relevant verified source files before generating an implementation specification.");
         var source = await repositories.SourceAsync(projectId, snapshot.RepositorySnapshotId, request.SourcePaths, ct);
         var run = new GenerationRun
@@ -69,6 +69,11 @@ public sealed class TaskGenerationService(OrganizationContext db, LocalPlanningA
                 Apply project guidelines subject to application security and this output contract. Propose real dependencies,
                 not automatic dependencies merely because tasks share a source. Do not execute code.
                 """;
+        var existingTasks = await db.Stories.AsNoTracking().Where(item =>
+            item.ProjectId == projectId && item.Type == PbiType.Task
+            && item.ParentStoryId.HasValue && request.StoryIds.Contains(item.ParentStoryId.Value))
+            .Select(item => new { item.PbiId, item.Title, item.ParentStoryId, item.Status }).ToArrayAsync(ct);
+        var existingTaskIds = existingTasks.Select(task => task.PbiId).ToHashSet();
         var context = new
         {
             PromptVersion = 1,
@@ -77,13 +82,13 @@ public sealed class TaskGenerationService(OrganizationContext db, LocalPlanningA
             SourceCurrency = (await ProjectStoryCurrency.ReadManyAsync(db, projectId, request.StoryIds, ct))
                 .ToDictionary(item => item.Key, item => item.Value.CurrentFingerprint),
             Stories = stories.Select(story => new { story.PbiId, story.Title, story.Description }),
-            Guidelines = guidance?.Content,
+            // Guidelines = guidance?.Content,
             snapshot.CommitSha,
             Tree = RepositoryContextService.ReadTree(snapshot).Entries,
             Source = source,
-            ExistingTasks = await db.Stories.AsNoTracking().Where(item => item.ProjectId == projectId && item.Type == PbiType.Task)
-                        .Select(item => new { item.PbiId, item.Title, item.ParentStoryId, item.Status }).ToArrayAsync(ct),
-            Dependencies = await db.PbiDependencies.AsNoTracking().Where(item => item.ProjectId == projectId)
+            ExistingTasks = existingTasks,
+            Dependencies = await db.PbiDependencies.AsNoTracking().Where(item => item.ProjectId == projectId
+                        && existingTaskIds.Contains(item.DependentPbiId) && existingTaskIds.Contains(item.PrerequisitePbiId))
                         .Select(item => new { item.DependentPbiId, item.PrerequisitePbiId }).ToArrayAsync(ct)
         };
         try
@@ -102,8 +107,9 @@ public sealed class TaskGenerationService(OrganizationContext db, LocalPlanningA
             var currentCurrency = await ProjectStoryCurrency.ReadManyAsync(db, projectId, request.StoryIds, ct);
             var currentGraphRevision = await db.ProjectGraphStates.AsNoTracking().Where(item => item.ProjectId == projectId)
                 .Select(item => item.Revision).SingleOrDefaultAsync(ct);
-            if (currentProject.CurrentGuidelinesRevisionId != guidance?.ProjectGuidelinesRevisionId
-                || currentGraphRevision != context.GraphRevision
+            if (// currentProject.CurrentGuidelinesRevisionId != guidance?.ProjectGuidelinesRevisionId
+                // || 
+                currentGraphRevision != context.GraphRevision
                 || context.SourceCurrency.Any(item => !currentCurrency.TryGetValue(item.Key, out var currency)
                     || currency.CurrentFingerprint != item.Value)
                 || currentStories.Count != stories.Count || currentStories.Any(current =>
@@ -124,7 +130,7 @@ public sealed class TaskGenerationService(OrganizationContext db, LocalPlanningA
                     || task.DependsOnKeys is null || task.ExistingPrerequisites is null
                     || task.DependsOnKeys.Distinct().Count() != task.DependsOnKeys.Length
                     || task.DependsOnKeys.Any(key => !keys.Contains(key) || key == task.Key)
-                    || task.ExistingPrerequisites.Any(id => !context.ExistingTasks.Any(existing => existing.PbiId == id)))
+                    || task.ExistingPrerequisites.Any(id => !existingTaskIds.Contains(id)))
                     throw new ArgumentException("AI proposed invalid task identities or prerequisites.");
                 TaskSpecificationService.ValidateContent(task.Content);
                 TaskSpecificationService.VerifyFiles(task.Files, snapshot);
@@ -137,18 +143,18 @@ public sealed class TaskGenerationService(OrganizationContext db, LocalPlanningA
                     }
                 };
             }).ToArray();
-            var preview = new TaskGenerationPreviewDto(run.GenerationRunId, snapshot.RepositorySnapshotId, guidance?.ProjectGuidelinesRevisionId, tasks);
+            var preview = new TaskGenerationPreviewDto(run.GenerationRunId, snapshot.RepositorySnapshotId,/* guidance?.ProjectGuidelinesRevisionId,*/ tasks);
             db.GenerationInputs.Add(new()
             {
                 ProjectId = projectId,
                 GenerationRunId = run.GenerationRunId,
-                ProjectGuidelinesRevisionId = guidance?.ProjectGuidelinesRevisionId,
+                // ProjectGuidelinesRevisionId = guidance?.ProjectGuidelinesRevisionId,
                 RepositorySnapshotId = snapshot.RepositorySnapshotId,
                 SnapshotJson = JsonSerializer.Serialize(new
                 {
                     preview.GenerationRunId,
                     preview.RepositorySnapshotId,
-                    preview.GuidelinesRevisionId,
+                    // preview.GuidelinesRevisionId,
                     preview.Tasks,
                     Request = request,
                     Prompt = instructions,
@@ -172,7 +178,7 @@ public sealed class TaskGenerationService(OrganizationContext db, LocalPlanningA
                 {
                     ProjectId = projectId,
                     GenerationRunId = run.GenerationRunId,
-                    ProjectGuidelinesRevisionId = guidance?.ProjectGuidelinesRevisionId,
+                    // ProjectGuidelinesRevisionId = guidance?.ProjectGuidelinesRevisionId,
                     RepositorySnapshotId = snapshot.RepositorySnapshotId,
                     SnapshotJson = JsonSerializer.Serialize(new { Request = request, Prompt = instructions, Context = context, run.ErrorCode })
                 });
@@ -197,8 +203,8 @@ public sealed class TaskGenerationService(OrganizationContext db, LocalPlanningA
         await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
         await db.AcquirePlanningPolicyLockAsync(projectId, ct);
         var project = await db.Projects.SingleAsync(item => item.ProjectId == projectId, ct);
-        if (preview.GuidelinesRevisionId != project.CurrentGuidelinesRevisionId)
-            throw new InvalidOperationException("Guidelines changed. Regenerate or explicitly review a new task proposal.");
+        // if (preview.GuidelinesRevisionId != project.CurrentGuidelinesRevisionId)
+        //     throw new InvalidOperationException("Guidelines changed. Regenerate or explicitly review a new task proposal.");
         var originals = preview.Tasks.ToDictionary(task => task.Key, StringComparer.Ordinal);
         using var savedInput = JsonDocument.Parse(input.SnapshotJson);
         var savedCurrency = savedInput.RootElement.TryGetProperty("Context", out var savedContext)
@@ -265,6 +271,7 @@ public sealed class TaskGenerationService(OrganizationContext db, LocalPlanningA
         if (DependencyGraphEvaluator.Evaluate(items, edges.Select(edge => new DependencyLink(edge.DependentPbiId, edge.PrerequisitePbiId))).HasCycle)
             throw new ArgumentException("The accepted task dependencies create an effective execution cycle.");
         await transaction.CommitAsync(ct);
+        dependencies.NotifyCommitted();
         var revision = await db.ProjectGraphStates.Where(state => state.ProjectId == projectId).Select(state => state.Revision).SingleAsync(ct);
         await notifier.NotifyAsync(projectId, revision, ct);
         return request.Tasks.Select(task => map[task.Key]).ToArray();

@@ -16,23 +16,29 @@ namespace ScrumPilot.FluentWeb.Tests;
 public abstract class FluentFrontendTestBase : BunitContext
 {
     protected BunitAuthorizationContext Authorization { get; }
+    protected IAppNotificationService Notifications { get; } =
+        NSubstitute.Substitute.For<IAppNotificationService>();
 
     /// <summary>Route-based HTTP fake backing the injected HttpClient. Register routes before rendering.</summary>
     protected MockHttpHandler Http { get; } = new();
 
-    protected FluentFrontendTestBase()
+    protected FluentFrontendTestBase(IAppDialogService? dialogs = null)
     {
         Services.AddFluentUIComponents();
+        Services.AddSingleton(Notifications);
         Authorization = AddAuthorization();
         Authorization.SetAuthorized("Test User");
         Services.AddScoped<IAuthService, TestAuthService>();
         Services.AddSingleton<ProjectStateService>();
         Services.AddScoped<OrganizationStateService>();
         Services.AddScoped<AppThemeService>();
-        Services.AddScoped<IAppNotificationService, AppNotificationService>();
-        Services.AddScoped<IAppDialogService, AppDialogService>();
+        if (dialogs is null)
+            Services.AddScoped<IAppDialogService, AppDialogService>();
+        else
+            Services.AddSingleton(dialogs);
         Services.AddSingleton(NSubstitute.Substitute.For<IProjectWorkClient>());
         Services.AddLogging();
+        Services.Configure<FeatureOptions>(_ => { });
         Services.AddSingleton(Http.CreateClient());
         Services.AddSingleton(Http);
         RenderTree.Add<WorkTestBoundary>();

@@ -68,11 +68,15 @@
                 <BoardLane Lane="lane"
                            Items="laneItems"
                            Users="_users"
+                           Tasks="_tasks"
                            MoveStatuses="MoveTargets(lane.Status)"
                            OnOpen="OpenPbiDetails"
+                           OnOpenTask="OpenPbiDetails"
+                           OnGenerateTasks="OpenTaskPlanning"
                            OnMoveRequested="MoveItemAsync"
                            OnDragStarted="StartDragging"
-                           OnDropRequested="DropDraggedItemAsync" />
+                           OnDropRequested="DropDraggedItemAsync"
+                           OnTaskStatusChanged="ChangeTaskStatusAsync" />
             }
         </section>
     }
@@ -120,6 +124,7 @@
     private List<Sprint> _sprints = [];
     private List<Epic> _epics = [];
     private List<UserSummaryDto> _users = [];
+    private List<ProductBacklogItem> _tasks = [];
     private int? _selectedProjectId;
     private int? _selectedSprintId;
     private int? _selectedEpicId;
@@ -196,6 +201,7 @@
         _selectedSprintId = null;
         _selectedEpicId = null;
         _items = [];
+        _tasks = [];
         await LoadDropdownsAsync();
         ApplyDefaultSprintFilter();
         await LoadItemsAsync(showLoading: false);
@@ -208,9 +214,7 @@
             return;
         }
 
-        var today = DateTime.UtcNow.Date;
-        _selectedSprintId = (_sprints.FirstOrDefault(s => s.IsOpen && s.StartDate.HasValue && s.EndDate.HasValue && today >= s.StartDate.Value.Date && today <= s.EndDate.Value.Date)
-            ?? _sprints.Where(s => s.IsOpen && s.StartDate.HasValue).OrderByDescending(s => s.StartDate).FirstOrDefault())?.SprintId;
+        _selectedSprintId = _sprints.FirstOrDefault(s => s.IsOpen)?.SprintId;
     }
 
     private async Task LoadItemsAsync(bool showLoading = true)
@@ -237,7 +241,11 @@
         {
             _errorMessage = string.Empty;
             var items = await Http.GetFromJsonAsync<List<ProductBacklogItem>>(BuildItemUrl());
-            _items = (items ?? []).OrderBy(i => i.PbiId).ToList();
+            _items = (items ?? [])
+                .Where(item => !item.ParentStoryId.HasValue)
+                .OrderBy(i => i.PbiId)
+                .ToList();
+            await LoadTasksAsync();
         }
         catch (OperationCanceledException) when (!Scope.IsCurrent) { }
         catch (Exception ex)
@@ -245,7 +253,6 @@
             if (!Scope.IsCurrent) return;
             Logger.LogError(ex, "Failed to load scrum board PBIs for project {ProjectId}", _selectedProjectId);
             _errorMessage = "Unable to load PBIs from the server.";
-            Notifications.ShowError(_errorMessage);
         }
         finally
         {
@@ -265,6 +272,38 @@
             query.Add($"epicId={_selectedEpicId.Value}");
         }
         return $"api/Pbi/getNonDraftPbis?{string.Join("&", query)}";
+    }
+
+    private async Task LoadTasksAsync()
+    {
+        if (!Scope.IsCurrent || !_selectedProjectId.HasValue)
+        {
+            _tasks = [];
+            return;
+        }
+
+        try
+        {
+            var items = await Http.GetFromJsonAsync<List<ProductBacklogItem>>(
+                $"api/Pbi/getAllPbis?projectId={_selectedProjectId.Value}");
+            if (!Scope.IsCurrent)
+            {
+                return;
+            }
+
+            _tasks = (items ?? [])
+                .Where(item => item.Type == PbiType.Task
+                    && item.ParentStoryId.HasValue)
+                .OrderBy(item => item.PbiId)
+                .ToList();
+        }
+        catch (OperationCanceledException) when (!Scope.IsCurrent) { }
+        catch (Exception ex)
+        {
+            if (!Scope.IsCurrent) return;
+            Logger.LogWarning(ex, "Failed to load PBI tasks for project {ProjectId}", _selectedProjectId);
+            _tasks = [];
+        }
     }
 
     private async Task OnSprintChanged(int? value)
@@ -314,6 +353,7 @@
         try
         {
             var response = await Http.PutAsJsonAsync("api/Pbi", item);
+            if (!Scope.IsCurrent) return;
             if (!response.IsSuccessStatusCode)
             {
                 throw new HttpRequestException($"Update failed with HTTP {(int)response.StatusCode}.");
@@ -331,15 +371,70 @@
         }
         catch (Exception ex)
         {
+            if (!Scope.IsCurrent) return;
             Logger.LogError(ex, "Failed to move PBI {PbiId} from {OriginalStatus} to {NewStatus}", item.PbiId, originalStatus, newStatus);
             item.Status = originalStatus;
             item.LastUpdated = originalLastUpdated;
-            _errorMessage = "Could not save the status change. The card was returned to its previous column.";
-            Notifications.ShowError(_errorMessage, "Move failed");
+            Notifications.ShowError("Could not save the status change. The card was returned to its previous column.", "Move failed");
+        }
+    }
+
+    private async Task ChangeTaskStatusAsync((ProductBacklogItem Task, PbiStatus NewStatus) change)
+    {
+        var task = change.Task;
+        var newStatus = change.NewStatus;
+        if (task.Status == newStatus)
+        {
+            return;
+        }
+
+        var originalStatus = task.Status;
+        var originalLastUpdated = task.LastUpdated;
+        task.Status = newStatus;
+        task.LastUpdated = DateTime.UtcNow;
+        StateHasChanged();
+
+        try
+        {
+            var response = await Http.PutAsJsonAsync(
+                $"api/Pbi/{task.PbiId}/status",
+                new PbiStatusUpdateRequest(newStatus, task.Version));
+            if (!response.IsSuccessStatusCode)
+            {
+                var details = await Http.ReadAsStringAsync(response.Content);
+                throw new HttpRequestException(
+                    $"Update failed with HTTP {(int)response.StatusCode}: {details}");
+            }
+
+            var updated = await response.Content.ReadFromJsonAsync<ProductBacklogItem>();
+            if (updated is not null)
+            {
+                var taskIndex = _tasks.FindIndex(item => item.PbiId == updated.PbiId);
+                if (taskIndex >= 0)
+                {
+                    _tasks[taskIndex] = updated;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!Scope.IsCurrent) return;
+            Logger.LogError(ex, "Failed to change task {TaskId} status from {OriginalStatus} to {NewStatus}",
+                task.PbiId, originalStatus, newStatus);
+            task.Status = originalStatus;
+            task.LastUpdated = originalLastUpdated;
+            Notifications.ShowError("Could not save the task completion change.", "Task update failed");
+            StateHasChanged();
         }
     }
 
     private void OpenPbiDetails(ProductBacklogItem pbi) => SelectedPbi = pbi;
+
+    private void OpenTaskPlanning(ProductBacklogItem pbi)
+    {
+        var path = OrganizationRoutes.Page(Scope.OrganizationId, "task-planning", Scope.ProjectId);
+        Nav.NavigateTo($"{path}{(path.Contains('?') ? "&" : "?")}pbiId={pbi.PbiId}");
+    }
 
     private Task ClosePbiDetails()
     {

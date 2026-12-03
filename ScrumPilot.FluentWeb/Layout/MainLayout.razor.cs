@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.FluentUI.AspNetCore.Components;
 using ScrumPilot.FluentWeb.Services;
 using ScrumPilot.Shared.Models;
 using Icons = Microsoft.FluentUI.AspNetCore.Components.Icons;
@@ -26,6 +27,8 @@ public partial class MainLayout
     private ErrorBoundary? _errorBoundary;
     private List<OrganizationSummaryDto> _organizations = [];
     private List<Project> _appBarProjects = [];
+    private FluentMenu? _organizationMenu;
+    private FluentMenu? _projectMenu;
     private UserSettingsDto? _settings;
     private int _loadGeneration;
     private CancellationTokenSource? _sessionCancellation;
@@ -35,6 +38,7 @@ public partial class MainLayout
     private bool _routeLoading = true;
     private bool _needsOrganization;
     private string? _routeError;
+    private string? _resolvedUri;
     private WorkScope? _work;
 
     private Icon ThemeIcon => Theme.Preference switch
@@ -117,7 +121,14 @@ public partial class MainLayout
 
     private async Task LoadSessionAsync()
     {
-        if (_disposed || !_authenticated) return;
+        if (_disposed) return;
+        if (!_authenticated)
+        {
+            // Public routes still need to resolve when there is no organization session to load.
+            _resolvedUri = Navigation.Uri;
+            StateHasChanged();
+            return;
+        }
         var generation = ++_loadGeneration;
         _sessionCancellation?.Cancel();
         _sessionCancellation?.Dispose();
@@ -137,24 +148,54 @@ public partial class MainLayout
         var organizationId = OrganizationRoutes.OrganizationId(uri);
         var projectId = OrganizationRoutes.ProjectId(uri);
         var isLanding = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', 2)[0].Length == 0;
-        var redirecting = false;
         try
         {
-            var organizations = await Http.GetFromJsonAsync<List<OrganizationSummaryDto>>("api/organizations", cancellation.Token) ?? [];
+            var organizations = await GetJsonWithRetryAsync<List<OrganizationSummaryDto>>(
+                "api/organizations",
+                cancellation.Token) ?? [];
             if (!IsCurrent(generation)) return;
             _organizations = organizations.Where(o => !o.IsDeleted).ToList();
-            if (_settings is null || (isLanding && string.IsNullOrEmpty(uri.Query)))
+            if (_settings is null || isLanding)
             {
-                var settings = await Http.GetFromJsonAsync<UserSettingsDto>("api/user/settings", cancellation.Token);
-                if (!IsCurrent(generation)) return;
-                _settings = settings;
-                if (settings is not null) await Theme.ApplyAsync(settings.UiPreference);
-                if (!IsCurrent(generation)) return;
+                try
+                {
+                    var settings = await GetJsonWithRetryAsync<UserSettingsDto>(
+                        "api/user/settings",
+                        cancellation.Token);
+                    if (!IsCurrent(generation)) return;
+                    _settings = settings;
+                    if (settings is not null) await Theme.ApplyAsync(settings.UiPreference);
+                    if (!IsCurrent(generation)) return;
+                }
+                catch (HttpRequestException) when (IsCurrent(generation))
+                {
+                    _settings = null;
+                }
             }
             if (isLanding && string.IsNullOrEmpty(uri.Query) && _settings?.DefaultOrganizationId is int defaultId)
             {
-                Navigation.NavigateTo(OrganizationRoutes.Page(defaultId, "backlog", _settings.DefaultProjectId), replace: true);
-                redirecting = true;
+                var defaultOrganization = _organizations.FirstOrDefault(o => o.OrganizationId == defaultId);
+                if (defaultOrganization is not null)
+                {
+                    Project? defaultProject = null;
+                    if (_settings.DefaultProjectId is int defaultProjectId)
+                    {
+                        var defaultProjects = await GetJsonWithRetryAsync<List<Project>>(
+                            OrganizationRoutes.Api(defaultId, "projects"),
+                            cancellation.Token) ?? [];
+                        if (!IsCurrent(generation)) return;
+                        defaultProject = defaultProjects.FirstOrDefault(p => p.ProjectId == defaultProjectId);
+                        _appBarProjects = defaultProjects;
+                    }
+                    _applyingRoute = true;
+                    OrganizationState.SetOrganization(defaultOrganization);
+                    ProjectState.SetProject(defaultProject);
+                    _applyingRoute = false;
+                    _work = new WorkScope(Http, defaultId, defaultProject?.ProjectId);
+                }
+                _resolvedUri = uri.AbsoluteUri;
+                _routeLoading = false;
+                StateHasChanged();
                 return;
             }
             if (organizationId is null)
@@ -169,7 +210,9 @@ public partial class MainLayout
                 return;
             }
             // Admin directory visibility never substitutes for work membership.
-            var projects = await Http.GetFromJsonAsync<List<Project>>(OrganizationRoutes.Api(organizationId.Value, "projects"), cancellation.Token) ?? [];
+            var projects = await GetJsonWithRetryAsync<List<Project>>(
+                OrganizationRoutes.Api(organizationId.Value, "projects"),
+                cancellation.Token) ?? [];
             if (!IsCurrent(generation)) return;
             var selected = projects.FirstOrDefault(p => p.ProjectId == projectId);
             if (projectId.HasValue && selected is null)
@@ -192,28 +235,74 @@ public partial class MainLayout
         }
         finally
         {
-            if (IsCurrent(generation) && !redirecting) { _routeLoading = false; StateHasChanged(); }
+            if (IsCurrent(generation))
+            {
+                // The router can replace Body before our LocationChanged handler runs.
+                _resolvedUri = uri.AbsoluteUri;
+                _routeLoading = false;
+                StateHasChanged();
+            }
         }
     }
 
-    private Task SelectOrganizationAsync(OrganizationSummaryDto organization)
+    private async Task<T?> GetJsonWithRetryAsync<T>(
+        string requestUri,
+        CancellationToken cancellationToken)
     {
-        var uri = new Uri(Navigation.Uri);
-        // Rehydrating the selected radio is not a tenant switch: retain the URL's project.
-        if (OrganizationRoutes.OrganizationId(uri) == organization.OrganizationId) return Task.CompletedTask;
-        Navigation.NavigateTo(OrganizationRoutes.Page(organization.OrganizationId,
-            OrganizationRoutes.IsWorkPage(uri) ? OrganizationRoutes.CurrentPage(uri) : "backlog"));
-        return Task.CompletedTask;
+        for (var attempt = 1; attempt <= 3; attempt++)
+        {
+            try
+            {
+                using var response = await Http.GetAsync(requestUri, cancellationToken);
+                if (response.IsSuccessStatusCode)
+                    return await response.Content.ReadFromJsonAsync<T>(cancellationToken);
+
+                if (response.StatusCode is not (
+                    System.Net.HttpStatusCode.RequestTimeout
+                    or System.Net.HttpStatusCode.BadGateway
+                    or System.Net.HttpStatusCode.ServiceUnavailable
+                    or System.Net.HttpStatusCode.GatewayTimeout)
+                    || attempt == 3)
+                {
+                    throw new HttpRequestException(
+                        $"Request failed with HTTP status {(int)response.StatusCode}.",
+                        null,
+                        response.StatusCode);
+                }
+            }
+            catch (HttpRequestException exception)
+                when (attempt < 3
+                      && exception.StatusCode is
+                          System.Net.HttpStatusCode.RequestTimeout
+                          or System.Net.HttpStatusCode.BadGateway
+                          or System.Net.HttpStatusCode.ServiceUnavailable
+                          or System.Net.HttpStatusCode.GatewayTimeout)
+            {
+            }
+
+            await Task.Delay(attempt * 250, cancellationToken);
+        }
+        throw new HttpRequestException("Request remained unavailable after retries.");
     }
 
-    private Task SetGlobalProject(Project project)
+    private async Task SelectOrganizationAsync(OrganizationSummaryDto organization)
     {
+        if (_organizationMenu is not null) await _organizationMenu.CloseMenuAsync();
+        var uri = new Uri(Navigation.Uri);
+        // Rehydrating the selected radio is not a tenant switch: retain the URL's project.
+        if (OrganizationRoutes.OrganizationId(uri) == organization.OrganizationId) return;
+        Navigation.NavigateTo(OrganizationRoutes.Page(organization.OrganizationId,
+            OrganizationRoutes.IsWorkPage(uri) ? OrganizationRoutes.CurrentPage(uri) : "backlog"));
+    }
+
+    private async Task SetGlobalProject(Project project)
+    {
+        if (_projectMenu is not null) await _projectMenu.CloseMenuAsync();
         var uri = new Uri(Navigation.Uri);
         if (_work is not null && OrganizationRoutes.OrganizationId(uri) == _work.OrganizationId
-            && OrganizationRoutes.ProjectId(uri) == project.ProjectId) return Task.CompletedTask;
+            && OrganizationRoutes.ProjectId(uri) == project.ProjectId) return;
         if (_work is { IsCurrent: true } && _appBarProjects.Any(p => p.ProjectId == project.ProjectId))
             Navigation.NavigateTo(OrganizationRoutes.Page(_work.OrganizationId, OrganizationRoutes.CurrentPage(uri), project.ProjectId));
-        return Task.CompletedTask;
     }
 
     private bool IsCurrent(int generation) => !_disposed && generation == _loadGeneration;
@@ -232,6 +321,7 @@ public partial class MainLayout
         _routeLoading = false;
         _needsOrganization = false;
         _routeError = null;
+        _resolvedUri = Navigation.Uri;
         _applyingRoute = true;
         OrganizationState.Clear();
         ProjectState.Clear();

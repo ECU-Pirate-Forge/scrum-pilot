@@ -2,6 +2,8 @@ using System.Text.Json;
 using System.Net;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
+using ScrumPilot.Client;
 using ScrumPilot.FluentWeb.Services;
 using ScrumPilot.FluentWeb.Components.Pbi;
 using ScrumPilot.FluentWeb.Components.ProjectManagement;
@@ -13,6 +15,66 @@ namespace ScrumPilot.FluentWeb.Tests.Pbi;
 
 public sealed class ProjectGenerationUiTests : FluentFrontendTestBase
 {
+    [Fact]
+    public async Task Saved_problem_statements_are_ordered_by_descending_project_number_including_new_items()
+    {
+        using var scope = new WorkScope(Http.CreateClient(), 2, 17);
+        Http.OnGetJson("api/organizations/2/projects/17/problem-statements", new[]
+        {
+            new ProblemStatement { ProblemStatementId = 11, ProjectNumber = 1, Title = "First", Text = "First" },
+            new ProblemStatement { ProblemStatementId = 22, ProjectNumber = 3, Title = "Third", Text = "Third" },
+            new ProblemStatement { ProblemStatementId = 33, ProjectNumber = 2, Title = "Second", Text = "Second" }
+        });
+        Http.OnGetJson("api/organizations/2/projects/17/story-generation", Array.Empty<ProjectStoryRunResult>());
+        Http.On(HttpMethod.Post, "api/organizations/2/projects/17/problem-statements", (_, _) =>
+            MockHttpHandler.Json(new ProblemStatement { ProblemStatementId = 44, ProjectNumber = 4, Title = "Fourth", Text = "Fourth" }));
+        using var cut = Render<ProjectStoryGenerationPanel>(p => p.Add(c => c.ProjectId, 17).Add(c => c.CapturedWork, scope));
+        cut.WaitForAssertion(() => Assert.Equal(
+            ["Problem #3", "Problem #2", "Problem #1"],
+            cut.FindAll(".project-generation-source legend").Select(element => element.TextContent.Trim())));
+        cut.Find(".project-generation-add input").Change("Fourth");
+        cut.Find(".project-generation-add textarea").Change("Fourth");
+        await cut.FindAll("fluent-button").Single(button => button.TextContent.Contains("Save problem statement")).ClickAsync(new());
+        cut.WaitForAssertion(() => Assert.Equal(
+            ["Problem #4", "Problem #3", "Problem #2", "Problem #1"],
+            cut.FindAll(".project-generation-source legend").Select(element => element.TextContent.Trim())));
+    }
+
+    [Fact]
+    public void StoryRunsShowSpecificAndLegacyFailureMessages()
+    {
+        using var client = Http.CreateClient();
+        using var scope = new WorkScope(client, 2, 17);
+        Http.OnGetJson("api/organizations/2/projects/17/problem-statements", Array.Empty<ProblemStatement>());
+        Http.OnGetJson("api/organizations/2/projects/17/story-generation", new[]
+        {
+            new ProjectStoryRunResult(1, 7, GenerationState.Failed, "invalid_story_output", [])
+                { ErrorMessage = "Local AI returned malformed JSON." },
+            new ProjectStoryRunResult(2, 8, GenerationState.Failed, "invalid_story_output", [])
+        });
+        using var cut = Render<ProjectStoryGenerationPanel>(p => p.Add(c => c.ProjectId, 17).Add(c => c.CapturedWork, scope));
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("Local AI returned malformed JSON.", cut.Markup);
+            Assert.Contains("Generation failed.", cut.Markup);
+            Assert.Contains("invalid_story_output", cut.Markup);
+        });
+    }
+
+    [Fact]
+    public void AddProblemStatementHasStepOneMarker()
+    {
+        using var client = Http.CreateClient();
+        using var scope = new WorkScope(client, 2, 17);
+        Http.OnGetJson("api/organizations/2/projects/17/problem-statements", Array.Empty<ProblemStatement>());
+        Http.OnGetJson("api/organizations/2/projects/17/story-generation", Array.Empty<ProjectStoryRunResult>());
+        using var cut = Render<ProjectStoryGenerationPanel>(p => p.Add(c => c.ProjectId, 17).Add(c => c.CapturedWork, scope));
+
+        var step = cut.Find("legend.project-generation-add-legend .project-generation-step-number");
+        Assert.Equal("1", step.TextContent.Trim());
+        Assert.Contains("Add a problem statement", step.Parent!.TextContent);
+    }
+
     [Theory]
     [InlineData(OrganizationRole.Owner, true)]
     [InlineData(OrganizationRole.Member, false)]
@@ -95,6 +157,7 @@ public sealed class ProjectGenerationUiTests : FluentFrontendTestBase
     [Fact]
     public void ProjectProposalAcceptanceUsesServerIdentityAndNeverLegacyCreate()
     {
+        var notifications = Notifications;
         var pbi = new ProductBacklogItem
         {
             ProjectId = 17,
@@ -122,13 +185,15 @@ public sealed class ProjectGenerationUiTests : FluentFrontendTestBase
             Assert.Equal(1, Assert.Single(payload.Items).ProposalId);
             Assert.Equal("Edited preview", payload.Items[0].Title);
             Assert.Empty(Http.RequestsTo(HttpMethod.Post, "api/Pbi/createStories"));
-            Assert.Contains("All generated PBIs have been saved", cut.Markup);
+            Assert.DoesNotContain("All generated PBIs have been saved", cut.Markup);
+            notifications.Received(1).ShowSuccess("Project stories saved with their source and generation run.");
         });
     }
 
     [Fact]
     public void RemainingAcceptanceUsesSnapshotIdsAndExcludesAlreadyAcceptedCandidate()
     {
+        var notifications = Notifications;
         var first = new ProductBacklogItem
         {
             PbiId = 201,
@@ -162,7 +227,8 @@ public sealed class ProjectGenerationUiTests : FluentFrontendTestBase
             var payload = JsonSerializer.Deserialize<AcceptProjectStoriesRequest>(request.Body!, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
             Assert.Equal(2, Assert.Single(payload.Items).ProposalId);
             Assert.Equal(0, payload.Items[0].ExpectedVersion);
-            Assert.Contains("All generated PBIs have been saved", cut.Markup);
+            Assert.DoesNotContain("All generated PBIs have been saved", cut.Markup);
+            notifications.Received(1).ShowSuccess("Project stories saved with their source and generation run.");
         });
     }
 
@@ -186,6 +252,28 @@ public sealed class ProjectGenerationUiTests : FluentFrontendTestBase
             Assert.Contains("Copy your edits", cut.Markup);
             Assert.Contains("Unsaved work", cut.Markup);
         });
+    }
+
+    [Fact]
+    public async Task ProjectGuidelinesCopyPassesCurrentAndPreviewTextToClipboard()
+    {
+        Http.OnGetJson("api/projects/17/guidelines", new ProjectGuidelinesRevision
+        { ProjectGuidelinesRevisionId = 3, ProjectId = 17, Revision = 1, ActorId = "owner", Content = "Saved guidance" });
+        Http.OnGetJson("api/projects/17/guidelines/history", new[]
+        {
+            new ProjectGuidelinesRevision
+            { ProjectGuidelinesRevisionId = 2, ProjectId = 17, Revision = 1, ActorId = "owner", Content = "Historical guidance" }
+        });
+        using var cut = Render<ProjectGuidelinesPanel>(p => p.Add(c => c.ProjectId, 17).Add(c => c.IsOwner, true));
+        cut.WaitForAssertion(() => Assert.Contains("Saved guidance", cut.Markup));
+
+        await cut.FindAll("fluent-button").Single(b => b.TextContent.Trim() == "Copy guidelines").ClickAsync(new());
+        var copy = Assert.Single(JSInterop.Invocations, x => x.Identifier == "mermaidHelper.copyText");
+        Assert.Equal("Saved guidance", copy.Arguments[0]);
+
+        await cut.FindAll("fluent-button").Single(b => b.TextContent.Trim() == "Copy revision 1").ClickAsync(new());
+        var revisionCopy = JSInterop.Invocations.Where(x => x.Identifier == "mermaidHelper.copyText").Last();
+        Assert.Equal("Historical guidance", revisionCopy.Arguments[0]);
     }
 
     [Fact]

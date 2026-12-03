@@ -38,10 +38,19 @@ public interface IOrganizationInvitationRepository
 
 public readonly record struct InvitationAcceptanceResult(
     InvitationAcceptanceStatus Status,
-    int? OrganizationId = null)
+    int? OrganizationId = null,
+    int? DefaultProjectId = null,
+    int? DefaultOrganizationId = null)
 {
-    public static InvitationAcceptanceResult Succeeded(int organizationId) =>
-        new(InvitationAcceptanceStatus.Success, organizationId);
+    public static InvitationAcceptanceResult Succeeded(
+        int organizationId,
+        int? defaultProjectId,
+        int? defaultOrganizationId = null) =>
+        new(
+            InvitationAcceptanceStatus.Success,
+            organizationId,
+            defaultProjectId,
+            defaultOrganizationId);
 
     public static InvitationAcceptanceResult Invalid =>
         new(InvitationAcceptanceStatus.Invalid);

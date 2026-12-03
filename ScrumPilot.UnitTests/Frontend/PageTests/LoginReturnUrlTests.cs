@@ -13,6 +13,9 @@ public sealed class LoginReturnUrlTests : FrontendTestBase
     [Theory]
     [InlineData("/accept-invitation?token=value", "/accept-invitation?token=value")]
     [InlineData("/accept-invitation?token=invitation-token", "/accept-invitation?token=invitation-token")]
+    [InlineData(
+        "/accept-invitation?token=invitation-token&defaultOrganizationId=7&defaultProjectId=44",
+        "/accept-invitation?token=invitation-token&defaultOrganizationId=7&defaultProjectId=44")]
     [InlineData("//evil.example/path", "/")]
     [InlineData("/\\evil.example/path", "/")]
     [InlineData("\\\\evil.example/path", "/")]

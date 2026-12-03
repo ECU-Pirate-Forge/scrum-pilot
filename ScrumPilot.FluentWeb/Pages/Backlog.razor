@@ -310,7 +310,6 @@
             _allPbis = [];
             _recommendedPoints = 0;
             _errorMessage = "Unable to load the backlog. Try again later.";
-            Notifications.ShowError(_errorMessage);
         }
         finally
         {
@@ -440,11 +439,11 @@
         try
         {
             var response = await Http.PutAsJsonAsync("api/Pbi", pbi);
+            if (!Scope.IsCurrent) return;
             if (!response.IsSuccessStatusCode)
             {
                 RollBackSprintMove(pbi, originalSprintId, originalLastUpdated);
-                _errorMessage = "Failed to update the PBI sprint. Your change was rolled back.";
-                Notifications.ShowError(_errorMessage);
+                Notifications.ShowError("Failed to update the PBI sprint. Your change was rolled back.");
             }
             else
             {
@@ -453,10 +452,10 @@
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
+            if (!Scope.IsCurrent) return;
             Logger.LogWarning(ex, "Failed to move PBI {PbiId} to sprint {SprintId}", pbi.PbiId, sprintId);
             RollBackSprintMove(pbi, originalSprintId, originalLastUpdated);
-            _errorMessage = "Unable to update the PBI sprint. Your change was rolled back.";
-            Notifications.ShowError(_errorMessage);
+            Notifications.ShowError("Unable to update the PBI sprint. Your change was rolled back.");
         }
     }
 

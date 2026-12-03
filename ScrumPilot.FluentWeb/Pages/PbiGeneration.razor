@@ -26,47 +26,55 @@
     else
     {
     <p>Select a project to use saved problem statements and private project guidance. Generation below uses only your input and remains unlinked.</p>
-    <section class="sp-panel pbi-generation-form" aria-labelledby="problem-statements-heading">
-        <h2 id="problem-statements-heading">Problem statements</h2>
-        <div class="pbi-generation-input-row">
-            <label class="pbi-generation-field sp-grow">
-                <span>Problem statement</span>
-                <InputText class="pbi-generation-input" @bind-Value="_message" @onkeydown="HandleInputKeyDownAsync" disabled="@_isLoading" placeholder="Enter problem statement" />
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Error">@_errorMessage</FluentMessageBar>
+    }
+    <div class="pbi-generation-workspace">
+        <section class="sp-panel pbi-generation-form" aria-labelledby="problem-statements-heading">
+            <span class="pbi-generation-step">1</span>
+            <h2 id="problem-statements-heading">Problem statements</h2>
+            <div class="pbi-generation-input-row">
+                <label class="pbi-generation-field sp-grow">
+                    <span>Problem statement</span>
+                    <InputText class="pbi-generation-input" @bind-Value="_message" @onkeydown="HandleInputKeyDownAsync" disabled="@_isLoading" placeholder="Enter problem statement" />
+                </label>
+                <FluentButton Appearance="ButtonAppearance.Primary" OnClick="AddProblemStatement" Disabled="@(_isLoading || string.IsNullOrWhiteSpace(_message))" IconStart="@(new Icons.Regular.Size20.Add())">Add</FluentButton>
+            </div>
+
+            <label class="pbi-generation-upload">
+                <AppIcon Value="@(new Icons.Regular.Size24.ArrowUpload())" Label="" />
+                <span>Import CSV (one problem statement per line, no header)</span>
+                <InputFile OnChange="HandleCsvUploadAsync" accept=".csv" disabled="@_isLoading" />
             </label>
-            <FluentButton Appearance="ButtonAppearance.Primary" OnClick="AddProblemStatement" Disabled="@(_isLoading || string.IsNullOrWhiteSpace(_message))" IconStart="@(new Icons.Regular.Size20.Add())">Add</FluentButton>
-        </div>
 
-        <label class="pbi-generation-upload">
-            <AppIcon Value="@(new Icons.Regular.Size24.ArrowUpload())" Label="" />
-            <span>Import CSV (one problem statement per line, no header)</span>
-            <InputFile OnChange="HandleCsvUploadAsync" accept=".csv" disabled="@_isLoading" />
-        </label>
+            @if (_problemStatements.Count > 0)
+            {
+                <ol class="pbi-generation-list">
+                    @for (var i = 0; i < _problemStatements.Count; i++)
+                    {
+                        var index = i;
+                        <li>
+                            <span>@_problemStatements[index]</span>
+                            <FluentButton Appearance="ButtonAppearance.Subtle" IconOnly="true" Title="Remove problem statement" OnClick="@(() => RemoveProblemStatement(index))" Disabled="_isLoading">
+                                <AppIcon Value="@(new Icons.Regular.Size20.Delete())" Label="Remove" />
+                            </FluentButton>
+                        </li>
+                    }
+                </ol>
+            }
+        </section>
 
-        @if (!string.IsNullOrWhiteSpace(_errorMessage))
-        {
-            <FluentMessageBar Intent="MessageBarIntent.Error">@_errorMessage</FluentMessageBar>
-        }
-
-        @if (_problemStatements.Count > 0)
-        {
-            <ol class="pbi-generation-list">
-                @for (var i = 0; i < _problemStatements.Count; i++)
-                {
-                    var index = i;
-                    <li>
-                        <span>@_problemStatements[index]</span>
-                        <FluentButton Appearance="ButtonAppearance.Subtle" IconOnly="true" Title="Remove problem statement" OnClick="@(() => RemoveProblemStatement(index))" Disabled="_isLoading">
-                            <AppIcon Value="@(new Icons.Regular.Size20.Delete())" Label="Remove" />
-                        </FluentButton>
-                    </li>
-                }
-            </ol>
-
-            <FluentButton Appearance="ButtonAppearance.Primary" OnClick="GenerateAsync" Loading="_isLoading" Disabled="_isLoading">
+        <aside class="sp-panel pbi-generation-summary" aria-labelledby="generate-pbis-heading">
+            <span class="pbi-generation-step">2</span>
+            <h2 id="generate-pbis-heading">Generate and review</h2>
+            <p>@(_problemStatements.Count == 0 ? "Add at least one problem statement." : $"{_problemStatements.Count} problem statement{(_problemStatements.Count == 1 ? "" : "s")} ready.")</p>
+            <p class="pbi-generation-summary-note">Generation uses your input and remains unlinked to saved project guidance.</p>
+            <FluentButton Appearance="ButtonAppearance.Primary" OnClick="GenerateAsync" Loading="_isLoading" Disabled="@(_isLoading || _problemStatements.Count == 0)">
                 Generate PBIs (@_problemStatements.Count)
             </FluentButton>
-        }
-    </section>
+        </aside>
+    </div>
 
     @if (_isLoading)
     {
@@ -95,14 +103,12 @@
         if (string.IsNullOrWhiteSpace(statement))
         {
             _errorMessage = "Please enter a problem statement.";
-            Notifications.ShowWarning(_errorMessage);
             return;
         }
 
         if (_problemStatements.Contains(statement, StringComparer.OrdinalIgnoreCase))
         {
             _errorMessage = "That problem statement has already been added.";
-            Notifications.ShowWarning(_errorMessage);
             return;
         }
 
@@ -134,7 +140,6 @@
         if (!file.Name.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
         {
             _errorMessage = "Please upload a .csv file.";
-            Notifications.ShowWarning(_errorMessage);
             return;
         }
 
@@ -148,7 +153,6 @@
             if (parsed.Count == 0)
             {
                 _errorMessage = "CSV did not contain any problem statements.";
-                Notifications.ShowWarning(_errorMessage);
                 return;
             }
 
@@ -165,8 +169,7 @@
 
             if (added == 0)
             {
-                _errorMessage = "All CSV problem statements were duplicates.";
-                Notifications.ShowWarning(_errorMessage);
+                Notifications.ShowWarning("All CSV problem statements were duplicates.");
             }
             else
             {
@@ -175,9 +178,9 @@
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException)
         {
+            if (!Scope.IsCurrent) return;
             Logger.LogWarning(ex, "Failed to read PBI CSV import");
-            _errorMessage = $"Failed to read CSV: {ex.Message}";
-            Notifications.ShowError(_errorMessage);
+            Notifications.ShowError($"Failed to read CSV: {ex.Message}");
         }
     }
 
@@ -199,13 +202,12 @@
     {
         if (Scope.ProjectId is not int projectId)
         {
-            Notifications.ShowWarning("Select a project before generating PBIs.");
+            _errorMessage = "Select a project before generating PBIs.";
             return;
         }
         if (_problemStatements.Count == 0)
         {
             _errorMessage = "Add at least one problem statement before generating PBIs.";
-            Notifications.ShowWarning(_errorMessage);
             return;
         }
 
@@ -217,11 +219,11 @@
             var json = JsonSerializer.Serialize(_problemStatements);
             using var content = new StringContent(json, Encoding.UTF8, "application/json");
             using var response = await Http.PostAsync($"api/pbi/generateAiPbis?projectId={projectId}", content, timeout.Token);
+            if (!Scope.IsCurrent) return;
             if (!response.IsSuccessStatusCode)
             {
                 var error = await Http.ReadAsStringAsync(response.Content, timeout.Token);
-                _errorMessage = $"Failed to generate PBIs: {error}";
-                Notifications.ShowError(_errorMessage);
+                Notifications.ShowError($"Failed to generate PBIs: {error}");
                 return;
             }
 
@@ -230,8 +232,7 @@
             Scope.ThrowIfStale();
             if (generated is null || generated.Count == 0)
             {
-                _errorMessage = "Generation completed but the response did not contain valid PBIs.";
-                Notifications.ShowError(_errorMessage);
+                Notifications.ShowError("Generation completed but the response did not contain valid PBIs.");
                 return;
             }
 
@@ -245,22 +246,19 @@
         {
             if (!Scope.IsCurrent) return;
             Logger.LogWarning(ex, "PBI generation timed out");
-            _errorMessage = "Request timed out. Please try again.";
-            Notifications.ShowError(_errorMessage);
+            Notifications.ShowError("Request timed out. Please try again.");
         }
         catch (JsonException ex)
         {
             if (!Scope.IsCurrent) return;
             Logger.LogWarning(ex, "Failed to parse generated PBI response");
-            _errorMessage = "Failed to parse response from server.";
-            Notifications.ShowError(_errorMessage);
+            Notifications.ShowError("Failed to parse response from server.");
         }
         catch (HttpRequestException ex)
         {
             if (!Scope.IsCurrent) return;
             Logger.LogWarning(ex, "Network error generating PBIs");
-            _errorMessage = $"Network error: {ex.Message}";
-            Notifications.ShowError(_errorMessage);
+            Notifications.ShowError($"Network error: {ex.Message}");
         }
         finally
         {

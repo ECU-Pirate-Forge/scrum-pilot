@@ -64,7 +64,7 @@ else if (CanLink && Pbi.PbiId > 0 && Pbi.Type == PbiType.Story)
                     <option value="0">Select a source</option>
                     @foreach (var source in _sources.Where(s => !s.IsArchived))
                     {
-                        <option value="@source.ProblemStatementId">#@source.ProblemStatementId — @source.Title</option>
+                        <option value="@source.ProblemStatementId">#@source.ProjectNumber — @source.Title</option>
                     }
                 </select>
             </label>
@@ -125,10 +125,13 @@ else if (CanLink && Pbi.PbiId > 0 && Pbi.Type == PbiType.Story)
         var linked = await Http.ReadFromJsonAsync<ProductBacklogItem>(response.Content);
         if (linked is null) return;
         Pbi.ProblemStatementId = linked.ProblemStatementId;
+        Pbi.ProblemProjectNumber = _sources?.FirstOrDefault(source =>
+            source.ProblemStatementId == linked.ProblemStatementId)?.ProjectNumber;
         Pbi.Version = linked.Version;
         Pbi.LastUpdated = linked.LastUpdated;
         await OnChanged.InvokeAsync(Pbi);
         _currency = await Http.GetFromJsonAsync<PlanningArtifactCurrency>($"{Root}/story-generation/stories/{Pbi.PbiId}/currency");
+        if (Scope.IsCurrent) AppNotifications.ShowSuccess("Legacy story linked to the problem statement.");
     });
     private async Task WorkAsync(Func<Task> action)
     {
@@ -138,7 +141,10 @@ else if (CanLink && Pbi.PbiId > 0 && Pbi.Type == PbiType.Story)
         try { await action(); }
         catch (OperationCanceledException) when (!Scope.IsCurrent) { }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
-        { if (Scope.IsCurrent) _error = "Provenance could not be loaded or updated. Refresh provenance before retrying; unsaved review text was retained."; }
+        {
+            if (Scope.IsCurrent)
+                AppNotifications.ShowError("Provenance could not be loaded or updated. Refresh provenance before retrying; unsaved review text was retained.");
+        }
         finally { _busy = false; }
     }
 }

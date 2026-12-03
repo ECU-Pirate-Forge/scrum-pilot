@@ -1,47 +1,108 @@
 @using System.Net.Http.Json
 @using ScrumPilot.Shared.Models
 @inherits PlanningComponentBase
+@inject IAppNotificationService Notifications
 
 <section aria-label="Project story generation">
-    <h2>Saved problem statements</h2>
-    <p>Generation uses this project's saved guidelines and local AI only. Previews do not add backlog items or drafts. Only accepted proposals create work.</p>
-    @if (_error.Length > 0) { <p role="alert">@_error</p> }
-    @if (_notice.Length > 0) { <p role="status">@_notice</p> }
-    <fieldset disabled="@_busy">
-        <legend>Add a problem statement</legend>
-        <label>Title <input @bind="_title" maxlength="200" /></label>
-        <label>Problem <textarea @bind="_text" rows="4"></textarea></label>
-        <FluentButton OnClick="CreateAsync" Disabled="@(_busy || string.IsNullOrWhiteSpace(_title) || string.IsNullOrWhiteSpace(_text))">Save problem statement</FluentButton>
-    </fieldset>
-    @foreach (var source in _sources)
-    {
-        <fieldset disabled="@_busy" @key="source.ProblemStatementId">
-            <legend>Problem #@source.ProblemStatementId @(source.IsArchived ? "(archived)" : "")</legend>
-            @if (!source.IsArchived)
-            {
-                <label><input type="checkbox" checked="@_selected.Contains(source.ProblemStatementId)" @onchange="@(() => Toggle(source.ProblemStatementId))" /> Generate stories for this problem</label>
-            }
-            <label>Title <input @bind="source.Title" maxlength="200" /></label>
-            <label>Problem text <textarea @bind="source.Text" rows="3"></textarea></label>
-            <FluentButton OnClick="@(() => SaveSourceAsync(source, source.IsArchived))" Disabled="_busy">Save edits</FluentButton>
-            <FluentButton OnClick="@(() => SaveSourceAsync(source, !source.IsArchived))" Disabled="_busy">@(source.IsArchived ? "Unarchive" : "Archive")</FluentButton>
-        </fieldset>
-    }
-    <FluentButton OnClick="GenerateAsync" Disabled="@(_busy || _selected.Count == 0)">Generate selected stories (local)</FluentButton>
-    <FluentButton OnClick="ReloadAsync" Disabled="_busy">Reload statements and runs</FluentButton>
-    @if (_busy) { <p role="status">Working…</p> }
-    <h3>Generation runs</h3>
-    @foreach (var run in _runs)
-    {
+    <div class="project-generation-heading">
         <div>
-            Problem #@run.ProblemStatementId · Run #@run.GenerationRunId · @run.State
-            @if (run.ErrorCode is not null) { <span> — @run.ErrorCode. Retry generation with a new run.</span> }
-            @if (run.Proposals.Count > 0)
-            {
-                <FluentButton OnClick="@(() => Review(run.Proposals))" Disabled="_busy">Review run #@run.GenerationRunId</FluentButton>
-            }
+            <h2>Saved problem statements</h2>
+            <p>Generation uses this project's saved guidelines and local AI only.</p>
         </div>
-    }
+        <span class="project-generation-local">Local AI</span>
+    </div>
+    @if (_loadError.Length > 0) { <p role="alert">@_loadError</p> }
+    <div class="project-generation-layout">
+        <section class="sp-panel project-generation-sources" aria-label="Problem source management">
+            <fieldset class="project-generation-add" disabled="@_busy">
+                <legend class="project-generation-add-legend">
+                    <span class="project-generation-step-number">1</span>
+                    Add a problem statement
+                </legend>
+                <div class="project-generation-fields">
+                    <label>Title <input @bind="_title" maxlength="200" /></label>
+                    <label>Problem <textarea @bind="_text" rows="4"></textarea></label>
+                </div>
+                <FluentButton Appearance="ButtonAppearance.Primary" OnClick="CreateAsync" Disabled="@(_busy || string.IsNullOrWhiteSpace(_title) || string.IsNullOrWhiteSpace(_text))">Save problem statement</FluentButton>
+            </fieldset>
+
+            <div class="project-generation-source-list" aria-live="polite">
+                @if (_sources.Count == 0)
+                {
+                    <p class="project-generation-empty">No saved problem statements yet.</p>
+                }
+                @foreach (var source in _sources.OrderByDescending(source => source.ProjectNumber))
+                {
+                    <fieldset class="project-generation-source" disabled="@_busy" @key="source.ProblemStatementId">
+                        <legend>Problem #@source.ProjectNumber @(source.IsArchived ? "(archived)" : "")</legend>
+                        @if (!source.IsArchived)
+                        {
+                            <label class="project-generation-select">
+                                <input type="checkbox" checked="@_selected.Contains(source.ProblemStatementId)" @onchange="@(() => Toggle(source.ProblemStatementId))" />
+                                Generate stories for this problem
+                            </label>
+                        }
+                        <div class="project-generation-fields">
+                            <label>Title <input @bind="source.Title" maxlength="200" /></label>
+                            <label>Problem text <textarea @bind="source.Text" rows="3"></textarea></label>
+                        </div>
+                        <div class="project-generation-source-actions">
+                            <FluentButton Appearance="ButtonAppearance.Outline" OnClick="@(() => SaveSourceAsync(source, source.IsArchived))" Disabled="_busy">Save edits</FluentButton>
+                            <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="@(() => SaveSourceAsync(source, !source.IsArchived))" Disabled="_busy">@(source.IsArchived ? "Unarchive" : "Archive")</FluentButton>
+                        </div>
+                    </fieldset>
+                }
+            </div>
+        </section>
+
+        <aside class="project-generation-sidebar">
+            <section class="sp-panel project-generation-controls" aria-labelledby="generate-stories-heading">
+                <div class="project-generation-step">
+                    <span>2</span>
+                    <div>
+                        <h3 id="generate-stories-heading">Generate and review</h3>
+                        <p>@_selected.Count source@(_selected.Count == 1 ? "" : "s") selected</p>
+                    </div>
+                </div>
+                <p class="project-generation-note">Previews do not add backlog items or drafts. Only accepted proposals create work.</p>
+                <div class="project-generation-actions">
+                    <FluentButton Appearance="ButtonAppearance.Primary" OnClick="GenerateAsync" Disabled="@(_busy || _selected.Count == 0)">
+                        Generate selected stories
+                    </FluentButton>
+                    <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="ReloadAsync" Disabled="_busy">Reload</FluentButton>
+                </div>
+                @if (_busy) { <p role="status">Working…</p> }
+            </section>
+
+            <section class="sp-panel project-generation-runs" aria-labelledby="generation-runs-heading">
+                <div class="project-generation-runs-heading">
+                    <h3 id="generation-runs-heading">Recent runs</h3>
+                    <span>@_runs.Count</span>
+                </div>
+                @if (_runs.Count == 0)
+                {
+                    <p class="project-generation-empty">No generation runs yet.</p>
+                }
+                @foreach (var run in _runs)
+                {
+                    <article class="project-generation-run">
+                        <div>
+                            <strong>Problem #@(_sources.FirstOrDefault(source => source.ProblemStatementId == run.ProblemStatementId)?.ProjectNumber.ToString() ?? "?")</strong>
+                            <span>Run #@run.GenerationRunId · @run.State</span>
+                            @if (run.ErrorCode is not null)
+                            {
+                                <small>@run.ErrorCode. @(run.ErrorMessage ?? "Generation failed.") Retry with a new run.</small>
+                            }
+                        </div>
+                        @if (run.Proposals.Count > 0)
+                        {
+                            <FluentButton Appearance="ButtonAppearance.Outline" OnClick="@(() => Review(run.Proposals))" Disabled="_busy">Review</FluentButton>
+                        }
+                    </article>
+                }
+            </section>
+        </aside>
+    </div>
     <GeneratedPbiDialog PBIs="_previewPbis" Proposals="_previewProposals" ProjectId="ProjectId" CapturedWork="Scope"
                         @bind-Open="_previewOpen" OnClosed="RefreshRunsSafelyAsync" />
 </section>
@@ -54,7 +115,7 @@
     private readonly HashSet<int> _selected = [];
     private List<StoryProposalDto> _previewProposals = [];
     private List<ProductBacklogItem> _previewPbis = [];
-    private string _title = "", _text = "", _error = "", _notice = "";
+    private string _title = "", _text = "", _loadError = "";
     private string _generationKey = Guid.NewGuid().ToString("N");
     private bool _busy, _previewOpen;
     private int _loadedProject;
@@ -80,12 +141,14 @@
             new SaveProblemStatementRequest(_title, _text, null, false));
         response.EnsureSuccessStatusCode();
         var source = await Http.ReadFromJsonAsync<ProblemStatement>(response.Content);
+        if (!Scope.IsCurrent) return;
         if (source is not null)
         {
             _sources.Add(source);
             _selected.Add(source.ProblemStatementId);
         }
         _title = _text = "";
+        Notifications.ShowSuccess("Problem statement saved.");
     });
     private Task SaveSourceAsync(ProblemStatement source, bool archived) => WorkAsync(async () =>
     {
@@ -93,10 +156,11 @@
             new SaveProblemStatementRequest(source.Title, source.Text, source.Version, archived));
         response.EnsureSuccessStatusCode();
         var saved = await Http.ReadFromJsonAsync<ProblemStatement>(response.Content);
+        if (!Scope.IsCurrent) return;
         if (saved is not null) _sources[_sources.IndexOf(source)] = saved;
         if (archived) _selected.Remove(source.ProblemStatementId);
         _generationKey = Guid.NewGuid().ToString("N");
-        _notice = "Source saved. Existing generated stories were retained and may need review.";
+        Notifications.ShowSuccess("Source saved. Existing generated stories were retained and may need review.");
         await RefreshRunsAsync();
     });
     private Task GenerateAsync() => WorkAsync(async () =>
@@ -106,10 +170,11 @@
             new GenerateProjectStoriesRequest(_generationKey, _selected.Order().ToArray()), timeout.Token);
         response.EnsureSuccessStatusCode();
         var batch = await Http.ReadFromJsonAsync<ProjectStoryBatchResult>(response.Content, timeout.Token);
+        if (!Scope.IsCurrent) return;
         _generationKey = Guid.NewGuid().ToString("N");
         var proposals = batch?.Results.SelectMany(r => r.Proposals).ToList() ?? [];
         var failed = batch?.Results.Count(r => r.ErrorCode is not null) ?? 0;
-        _notice = $"{proposals.Count} proposals generated without creating work. {failed} source(s) failed; successful runs are available below.";
+        Notifications.ShowInfo($"{proposals.Count} proposals generated without creating work. {failed} source(s) failed; successful runs are available below.");
         if (proposals.Count > 0) Review(proposals);
         await RefreshRunsAsync();
     });
@@ -124,21 +189,26 @@
         _sources = await Http.GetFromJsonAsync<List<ProblemStatement>>(Root + "/problem-statements") ?? [];
         _selected.RemoveWhere(id => !_sources.Any(s => s.ProblemStatementId == id && !s.IsArchived));
         await RefreshRunsAsync();
-    });
-    private async Task RefreshRunsAsync() =>
-        _runs = await Http.GetFromJsonAsync<List<ProjectStoryRunResult>>(Root + "/story-generation") ?? [];
+    }, keepLoadError: true);
+    private async Task RefreshRunsAsync()
+    {
+        var runs = await Http.GetFromJsonAsync<List<ProjectStoryRunResult>>(Root + "/story-generation") ?? [];
+        if (Scope.IsCurrent) _runs = runs;
+    }
     private Task RefreshRunsSafelyAsync() => WorkAsync(RefreshRunsAsync);
-    private async Task WorkAsync(Func<Task> action)
+    private async Task WorkAsync(Func<Task> action, bool keepLoadError = false)
     {
         if (!Scope.IsCurrent || _busy) return;
         _busy = true;
-        _error = "";
+        if (keepLoadError) _loadError = "";
         try { await action(); }
         catch (OperationCanceledException) when (!Scope.IsCurrent) { }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
         {
             if (!Scope.IsCurrent) return;
-            _error = "Project operation failed. Reload on a version conflict. If generation timed out, retry without editing to reuse its request identity. No external AI fallback is used.";
+            const string message = "Project operation failed. Reload on a version conflict. If generation timed out, retry without editing to reuse its request identity. No external AI fallback is used.";
+            if (keepLoadError) _loadError = message;
+            else Notifications.ShowError(message);
         }
         finally { _busy = false; }
     }

@@ -74,8 +74,26 @@ public sealed class WorkLifetimeTests : FluentFrontendTestBase
         cut.WaitForAssertion(() => Assert.DoesNotContain("Loading", cut.Markup));
 
         await cut.InvokeAsync(() => Task.CompletedTask);
-        if (superseded) Assert.Empty(notifications.ReceivedCalls());
-        else Assert.NotEmpty(notifications.ReceivedCalls());
+        if (superseded)
+        {
+            Assert.Empty(notifications.ReceivedCalls());
+            Assert.DoesNotContain("Unable to load", cut.Markup);
+            Assert.DoesNotContain("Failed to load", cut.Markup);
+        }
+        else if (page == "scrum-board" && delayedResource == "Sprint")
+        {
+            notifications.Received(1).ShowWarning("Some board filter options could not be loaded.");
+        }
+        else
+        {
+            Assert.Empty(notifications.ReceivedCalls());
+            Assert.Contains(page switch
+            {
+                "backlog" => "Unable to load the backlog. Try again later.",
+                "scrum-board" => "Unable to load PBIs from the server.",
+                _ => "Failed to load PBI data. Please go back and try again."
+            }, cut.Markup);
+        }
     }
 
     private sealed class LoadTestPage : ComponentBase
@@ -99,6 +117,18 @@ public sealed class WorkLifetimeTests : FluentFrontendTestBase
             }));
             builder.CloseComponent();
         }
+    }
+
+    [Fact]
+    public void Pbi_generation_renders_guided_workspace_layout()
+    {
+        using var work = new WorkScope(new HttpClient { BaseAddress = new Uri("https://localhost/") }, 1, 7);
+        using var cut = Render<PbiGeneration>(p => p.Add(x => x.CapturedWork, work));
+        cut.Find("input[type=checkbox]").Change(true);
+
+        Assert.Contains("pbi-generation-workspace", cut.Markup);
+        Assert.Contains("pbi-generation-summary", cut.Markup);
+        Assert.Contains("Generate and review", cut.Markup);
     }
 
     [Fact]

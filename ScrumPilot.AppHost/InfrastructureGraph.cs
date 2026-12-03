@@ -1,4 +1,6 @@
+using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
+using Aspire.Hosting.Dotnet;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -128,11 +130,25 @@ public static class InfrastructureGraph
         var sendGridEmail = Parameter(builder, "sendgrid-from", "SendGrid:FromEmail", "");
         var sendGridName = Parameter(builder, "sendgrid-name", "SendGrid:FromName", "ScrumPilot");
         var initialize = builder.Configuration.GetValue<bool>("Infrastructure:Initialize");
-        var migration = builder.AddProject<Projects.ScrumPilot_API>("database-init")
+        var gitHubIntegration = builder.Configuration.GetValue<bool>("Features:GitHubIntegration");
+        var gitHubIntegrationValue = gitHubIntegration.ToString().ToLowerInvariant();
+        var dependencySuggestions = builder.Configuration.GetValue<bool>("Features:DependencySuggestions");
+        var dependencySuggestionsValue = dependencySuggestions.ToString().ToLowerInvariant();
+
+        var migration = builder.AddDotnetProject("database-init", "../ScrumPilot.API/ScrumPilot.API.csproj", configure =>
+        {
+            configure.ExcludeLaunchProfile = true;
+        })
+        // Command-only execution must not reserve the API launch profile's listening ports.
+        // var migration = builder.AddProject<Projects.ScrumPilot_API>("database-init", launchProfileName: null)
             .WithArgs(initialize ? "--initialize" : "--migrate")
+            .WithEnvironment("Features__GitHubIntegration", gitHubIntegrationValue)
+            .WithEnvironment("Features__DependencySuggestions", dependencySuggestionsValue)
             .WithReference(control, "control")
             .WithReference(runtime, "tenant-server")
             .WithReference(admin, "tenant-admin");
+        if (!builder.ExecutionContext.IsPublishMode)
+            migration.WithEnvironment("ASPNETCORE_ENVIRONMENT", builder.Environment.EnvironmentName);
         if (sql is not null)
             migration.WaitFor(sql);
         if (initialize)
@@ -143,7 +159,9 @@ public static class InfrastructureGraph
                     Parameter(builder, "bootstrap-password", "BootstrapAdmin:Password", secret: true));
         }
 
-        var api = builder.AddProject<Projects.ScrumPilot_API>("webapi")
+        var api = builder.AddDotnetProject("webapi", "../ScrumPilot.API/ScrumPilot.API.csproj")
+            .WithEnvironment("Features__GitHubIntegration", gitHubIntegrationValue)
+            .WithEnvironment("Features__DependencySuggestions", dependencySuggestionsValue)
             .WithReference(control, "control")
             .WithReference(runtime, "tenant-server")
             .WithReference(admin, "tenant-admin")
@@ -188,25 +206,46 @@ public static class InfrastructureGraph
         // Model AI as a visible optional dependency, NOT a readiness wait.
         api.WithRelationship(ollama, "Uses");
 
-#pragma warning disable ASPIREBLAZOR001
+#pragma warning disable ASPIREBLAZOR001, ASPIREDOTNETPROJECT001
         // A local HTTP upstream redirects outside the gateway to the API's HTTPS
         // origin, causing browsers to discard Authorization on the redirected hop.
         var apiScheme = builder.ExecutionContext.IsPublishMode ? "http" : "https";
-        var web = builder.AddBlazorWasmProject<Projects.ScrumPilot_Web>("web").WithReference(api.GetEndpoint(apiScheme));
-        var fluent = builder.AddBlazorWasmProject<Projects.ScrumPilot_FluentWeb>("fluentweb").WithReference(api.GetEndpoint(apiScheme));
-        var webGateway = builder.AddBlazorGateway("web-gateway")
-            .WithBlazorClientApp(web, proxyTelemetry: true).WithExternalHttpEndpoints()
-            .WithEnvironment("Logging__LogLevel__Microsoft.AspNetCore", "Warning")
-            .WithEnvironment("Logging__LogLevel__Yarp.ReverseProxy", "Warning")
-            .WithHttpHealthCheck("/web/_blazor/_configuration");
-        var fluentGateway = builder.AddBlazorGateway("fluentweb-gateway")
-            .WithBlazorClientApp(fluent, proxyTelemetry: true).WithExternalHttpEndpoints()
+        // var web = builder.AddBlazorWasmProject<Projects.ScrumPilot_Web>("web").WithReference(api.GetEndpoint(apiScheme));
+        var fluent = builder.AddBlazorWasmApp("fluentweb", "../ScrumPilot.FluentWeb/ScrumPilot.FluentWeb.csproj")
+            .WithReference(api.GetEndpoint(apiScheme));
+            
+        // web.WithEnvironment("Features__GitHubIntegration", gitHubIntegrationValue);
+        fluent.WithEnvironment("Features__GitHubIntegration", gitHubIntegrationValue);
+        fluent.WithEnvironment("Features__DependencySuggestions", dependencySuggestionsValue);
+        // var webGateway = builder.AddBlazorGateway("web-gateway")
+        //     .WithBlazorClientApp(web, proxyTelemetry: true).WithExternalHttpEndpoints()
+        //     .WithEnvironment("Logging__LogLevel__Microsoft.AspNetCore", "Warning")
+        //     .WithEnvironment("Logging__LogLevel__Yarp.ReverseProxy", "Warning")
+        //     .WithHttpHealthCheck("/web/_blazor/_configuration");
+        var fluentGateway = builder.AddDotnetProjectBlazorGateway("fluentweb-gateway")
+            .WithBlazorClientApp(fluent, proxyTelemetry: true)
+            .WithExternalHttpEndpoints()
             .WithEnvironment("Logging__LogLevel__Microsoft.AspNetCore", "Warning")
             .WithEnvironment("Logging__LogLevel__Yarp.ReverseProxy", "Warning")
             .WithHttpHealthCheck("/fluentweb/_blazor/_configuration");
-#pragma warning restore ASPIREBLAZOR001
+#pragma warning restore ASPIREBLAZOR001, ASPIREDOTNETPROJECT001
         if (!builder.ExecutionContext.IsPublishMode)
         {
+            foreach (var (scheme, key) in new[]
+            {
+                ("http", "Gateways:FluentWeb:HttpPort"),
+                ("https", "Gateways:FluentWeb:HttpsPort")
+            })
+            {
+                var port = builder.Configuration.GetValue<int>(key);
+                if (port is < 1 or > 65535)
+                    throw new InvalidOperationException($"Set {key} to a port between 1 and 65535.");
+                fluentGateway.WithEndpoint(scheme, endpoint => endpoint.Port = port);
+            }
+            if (fluentGateway.GetEndpoint("http").EndpointAnnotation.Port ==
+                fluentGateway.GetEndpoint("https").EndpointAnnotation.Port)
+                throw new InvalidOperationException("Gateways:FluentWeb:HttpPort and Gateways:FluentWeb:HttpsPort must be different.");
+
             if (OperatingSystem.IsWindows())
             {
                 // Preview gateway builds wait for output EOF; reused MSBuild nodes retain those handles.
@@ -216,59 +255,91 @@ public static class InfrastructureGraph
                     EnvironmentVariableTarget.Process);
             }
             // Gateway environment callbacks build clients sharing the same obj outputs.
-            fluentGateway.WaitFor(webGateway);
-            // Both supported gateways execute the same file-based helper. The
-            // SDK's shared runfile cache can rewrite a DLL already loaded by the
-            // other gateway on Windows. Give each helper its own temp/build cache.
-            foreach (var gateway in new[] { webGateway, fluentGateway })
-            {
-                var temporary = Directory.CreateDirectory(Path.Combine(
-                    builder.Configuration["Aspire:Store:Path"] ?? builder.AppHostDirectory,
-                    ".aspire", "gateway-temp", gateway.Resource.Name)).FullName;
-                if (!OperatingSystem.IsWindows())
-                    File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-                gateway.WithEnvironment("TMP", temporary)
-                    .WithEnvironment("TEMP", temporary)
-                    .WithEnvironment("TMPDIR", temporary);
-            }
+            // fluentGateway.WaitFor(webGateway);
         }
         if (builder.ExecutionContext.IsPublishMode)
         {
             // TLS terminates at the operator's ingress, not at an unconfigured container.
-            foreach (var resource in new[] { api.Resource, webGateway.Resource, fluentGateway.Resource })
+            foreach (var resource in new IResource[] { api.Resource, /*webGateway.Resource,*/ fluentGateway.Resource })
             {
                 foreach (var annotation in resource.Annotations.OfType<EndpointAnnotation>()
                     .Where(e => e.UriScheme == "https").ToArray())
                     resource.Annotations.Remove(annotation);
             }
-            var webOrigin = Parameter(builder, "web-public-origin", "Public:WebOrigin");
+            // var webOrigin = Parameter(builder, "web-public-origin", "Public:WebOrigin");
             var fluentOrigin = Parameter(builder, "fluentweb-public-origin", "Public:FluentWebOrigin");
-            api.WithEnvironment("Cors__AllowedOrigins__0", webOrigin)
-                .WithEnvironment("Cors__AllowedOrigins__1", fluentOrigin)
+            // api.WithEnvironment("Cors__AllowedOrigins__0", /*webOrigin*/)
+            api.WithEnvironment("Cors__AllowedOrigins__1", fluentOrigin)
                 .WithEnvironment("SendGrid__InvitationBaseUrl", Parameter(builder, "invitation-url", "SendGrid:InvitationBaseUrl"));
-            ConfigurePublishedTelemetry(webGateway, "web", dashboardKey!, webOrigin);
-            ConfigurePublishedTelemetry(fluentGateway, "fluentweb", dashboardKey!, fluentOrigin);
+            // ConfigurePublishedTelemetry(webGateway, "web", dashboardKey!, webOrigin, gitHubIntegration);
+            ConfigurePublishedTelemetry(fluentGateway, "fluentweb", dashboardKey!, fluentOrigin, gitHubIntegration);
         }
         else
         {
-            api.WithEnvironment("Cors__AllowedOrigins__0", webGateway.GetEndpoint("https"))
-                .WithEnvironment("Cors__AllowedOrigins__1", fluentGateway.GetEndpoint("https"))
-                .WithEnvironment("Cors__AllowedOrigins__2", webGateway.GetEndpoint("http"))
+            var invitationEndpoint = ConfigureDevTunnel(builder, api, /*webGateway,*/ fluentGateway);
+            // api.WithEnvironment("Cors__AllowedOrigins__0", /*webGateway.GetEndpoint("https")*/)
+                api.WithEnvironment("Cors__AllowedOrigins__1", fluentGateway.GetEndpoint("https"))
+                // .WithEnvironment("Cors__AllowedOrigins__2", /*webGateway.GetEndpoint("http")*/)
                 .WithEnvironment("Cors__AllowedOrigins__3", fluentGateway.GetEndpoint("http"))
                 .WithEnvironment("SendGrid__InvitationBaseUrl",
-                    ReferenceExpression.Create($"{webGateway.GetEndpoint("https")}/web/accept-invitation"));
+                    ReferenceExpression.Create($"{invitationEndpoint}/fluentweb/accept-invitation"));
         }
+    }
+
+    // Local-only public URLs. Browsers reach the API through each gateway's
+    // same-origin /{client}/_api/webapi proxy, so CORS needs no tunnel origins.
+    private static EndpointReference ConfigureDevTunnel(IDistributedApplicationBuilder builder,
+        IResourceBuilder<DotnetProjectResource> api,
+        // IResourceBuilder<ProjectResource> webGateway,
+        IResourceBuilder<DotnetProjectResource> fluentGateway)
+    {
+        var fluentHttps = fluentGateway.GetEndpoint("https");
+        var settings = builder.Configuration.GetSection("DevTunnels");
+        if (!settings.GetValue<bool>("Enabled"))
+            return fluentHttps;
+        if (!settings.GetValue("WebApi", true) &&
+            // !settings.GetValue("Web", true) &&
+            !settings.GetValue("FluentWeb", true))
+            return fluentHttps;
+        var tunnelId = settings["TunnelId"];
+        var tunnel = builder.AddDevTunnel("devtunnel",
+            string.IsNullOrWhiteSpace(tunnelId) ? null : tunnelId,
+            new Aspire.Hosting.DevTunnels.DevTunnelOptions
+            {
+                AllowAnonymous = settings.GetValue<bool>("AllowAnonymous"),
+                Description = "ScrumPilot local development"
+            });
+        // HTTPS targets avoid the API's HTTP-to-localhost redirect.
+        if (settings.GetValue("WebApi", true))
+        {
+            tunnel.WithReference(api.GetEndpoint("https"));   
+        }
+            
+        // if (settings.GetValue("Web", true))
+            // tunnel.WithReference(webGateway.GetEndpoint("https"));
+        if (settings.GetValue("FluentWeb", true))
+        {
+            tunnel.WithReference(fluentHttps);
+            var publicEndpoint = tunnel.GetEndpoint(fluentHttps);
+            builder.CreateResourceBuilder<Aspire.Hosting.DevTunnels.DevTunnelPortResource>(
+                    $"{tunnel.Resource.Name}-{fluentGateway.Resource.Name}-{fluentHttps.EndpointName}")
+                .WithUrlForEndpoint(publicEndpoint.EndpointName, url => url.Url = "/fluentweb/");
+            return publicEndpoint;
+        }
+        return fluentHttps;
     }
 
     // The preview Blazor publisher omits its HTTP-OTLP argument in publish mode.
     // Complete its generated YARP/configuration model without exposing dashboard headers.
-    private static void ConfigurePublishedTelemetry(IResourceBuilder<ProjectResource> gateway, string client,
-        IResourceBuilder<ParameterResource> dashboardKey, IResourceBuilder<ParameterResource> publicOrigin)
+    private static void ConfigurePublishedTelemetry(
+        IResourceBuilder<DotnetProjectResource> gateway, string client,
+        IResourceBuilder<ParameterResource> dashboardKey, IResourceBuilder<ParameterResource> publicOrigin,
+        bool gitHubIntegration)
     {
         gateway.WithEnvironment(context =>
         {
             var key = $"ClientApps__{client}__ConfigResponse";
-            context.EnvironmentVariables[key] = PublicBrowserConfiguration(client, publicOrigin);
+            context.EnvironmentVariables[key] = PublicBrowserConfiguration(client, publicOrigin, gitHubIntegration);
             var route = $"ReverseProxy__Routes__route-otlp-{client}";
             context.EnvironmentVariables[$"{route}__ClusterId"] = "cluster-otlp-dashboard";
             context.EnvironmentVariables[$"{route}__Match__Path"] = $"/{client}/_otlp/{{**catch-all}}";
@@ -280,7 +351,7 @@ public static class InfrastructureGraph
     }
 
     internal static ReferenceExpression PublicBrowserConfiguration(string client,
-        IResourceBuilder<ParameterResource> publicOrigin)
+        IResourceBuilder<ParameterResource> publicOrigin, bool gitHubIntegration = false)
     {
         var config = System.Text.Json.JsonSerializer.Serialize(new
         {
@@ -288,6 +359,7 @@ public static class InfrastructureGraph
             {
                 environment = new Dictionary<string, string>
                 {
+                    ["Features__GitHubIntegration"] = gitHubIntegration.ToString().ToLowerInvariant(),
                     ["services__webapi__http__0"] = $"__PUBLIC_ORIGIN__/{client}/_api/webapi",
                     ["OTEL_SERVICE_NAME"] = client,
                     ["OTEL_EXPORTER_OTLP_ENDPOINT"] = $"/{client}/_otlp",

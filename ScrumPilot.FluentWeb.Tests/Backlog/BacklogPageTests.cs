@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 using BacklogPage = ScrumPilot.FluentWeb.Pages.Backlog;
 using ScrumPilot.FluentWeb.Services;
 using ScrumPilot.FluentWeb.Tests.TestHelpers;
@@ -83,7 +84,7 @@ public class BacklogPageTests : FluentFrontendTestBase
     }
 
     [Fact]
-    public void Failed_move_shows_error_and_rolls_back()
+    public void Failed_move_shows_toast_and_rolls_back()
     {
         RegisterBacklogRoutes(SamplePbis(), SampleSprints());
         Http.OnStatus(HttpMethod.Put, "api/Pbi", HttpStatusCode.InternalServerError);
@@ -96,7 +97,7 @@ public class BacklogPageTests : FluentFrontendTestBase
 
         cut.WaitForAssertion(() =>
         {
-            Assert.Contains("Failed to update the PBI sprint. Your change was rolled back.", cut.Markup);
+            Notifications.Received(1).ShowError("Failed to update the PBI sprint. Your change was rolled back.");
             Assert.Contains("No stories assigned yet", cut.Markup);
         });
     }
