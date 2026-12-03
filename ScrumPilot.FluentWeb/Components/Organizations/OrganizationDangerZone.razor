@@ -1,6 +1,7 @@
 @inject HttpClient Http
 @implements IDisposable
 @inject IAppDialogService Dialogs
+@inject IAppNotificationService Notifications
 @inject ILogger<OrganizationDangerZone> Logger
 
 <FluentCard Class="danger-zone">
@@ -23,10 +24,6 @@
             <FluentButton Class="danger-action" data-action="purge" Appearance="ButtonAppearance.Outline" Disabled="@_busy" OnClick="PurgeAsync">Permanently purge organization</FluentButton>
         }
     </div>
-    @if (!string.IsNullOrWhiteSpace(_error))
-    {
-        <FluentMessageBar Intent="MessageBarIntent.Error">@_error</FluentMessageBar>
-    }
 </FluentCard>
 
 @code {
@@ -36,7 +33,6 @@
     [Parameter] public Func<string, string, string, string, bool, Task<bool>>? ConfirmAsync { get; set; }
 
     private bool _busy;
-    private string? _error;
     private int? _sourceOrganizationId;
     private (int Id, OrganizationRole Role, bool Deleted, bool CanPurge)? _parameterKey;
     private long _generation;
@@ -49,28 +45,27 @@
         _parameterKey = key;
         _generation++;
         _sourceOrganizationId = Organization.OrganizationId;
-        _error = null;
         _busy = false;
     }
 
     private async Task LeaveAsync()
     {
         if (await ConfirmCurrentAsync("Leave organization", $"Leave \"{Organization.Name}\"? You may lose access to its projects.", "Leave", "Cancel", true))
-            await MutateAsync(id => Http.PostAsync($"api/organizations/{id}/leave", null), "Unable to leave the organization.");
+            await MutateAsync(id => Http.PostAsync($"api/organizations/{id}/leave", null), "Unable to leave the organization.", "Left the organization.");
     }
 
     private async Task DeleteAsync()
     {
         if (await ConfirmCurrentAsync("Delete organization", $"Delete \"{Organization.Name}\"? This cannot be undone.", "Delete", "Cancel", true))
-            await MutateAsync(id => Http.DeleteAsync($"api/organizations/{id}"), "Unable to delete the organization.");
+            await MutateAsync(id => Http.DeleteAsync($"api/organizations/{id}"), "Unable to delete the organization.", "Organization deleted.");
     }
 
-    private Task RestoreAsync() => MutateAsync(id => Http.PostAsync($"api/organizations/{id}/restore", null), "Unable to restore the organization.");
+    private Task RestoreAsync() => MutateAsync(id => Http.PostAsync($"api/organizations/{id}/restore", null), "Unable to restore the organization.", "Organization restored.");
 
     private async Task PurgeAsync()
     {
         if (await ConfirmCurrentAsync("Permanently purge organization", $"Permanently purge \"{Organization.Name}\"? This cannot be undone.", "Purge", "Cancel", true))
-            await MutateAsync(id => Http.DeleteAsync($"api/organizations/{id}/purge"), "Unable to permanently purge the organization.");
+            await MutateAsync(id => Http.DeleteAsync($"api/organizations/{id}/purge"), "Unable to permanently purge the organization.", "Organization permanently purged.");
     }
 
     private Task<bool> ConfirmDialogAsync(string title, string message, string confirmLabel, string cancelLabel, bool destructive) =>
@@ -85,27 +80,28 @@
             && IsCurrent(organizationId) && generation == _generation;
     }
 
-    private async Task MutateAsync(Func<int, Task<HttpResponseMessage>> action, string fallback)
+    private async Task MutateAsync(Func<int, Task<HttpResponseMessage>> action, string fallback, string successMessage)
     {
         var organizationId = Organization.OrganizationId;
         if (!IsCurrent(organizationId)) return;
         _busy = true;
-        _error = null;
         try
         {
             var response = await action(organizationId);
             if (!IsCurrent(organizationId)) return;
             if (!response.IsSuccessStatusCode)
             {
-                _error = await ErrorAsync(response, fallback);
+                var message = await ErrorAsync(response, fallback);
+                if (IsCurrent(organizationId)) Notifications.ShowError(message);
                 return;
             }
+            if (IsCurrent(organizationId)) Notifications.ShowSuccess(successMessage);
             await Changed.InvokeAsync();
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Organization lifecycle action failed for {OrganizationId}", organizationId);
-            if (IsCurrent(organizationId)) _error = fallback;
+            if (IsCurrent(organizationId)) Notifications.ShowError(fallback);
         }
         finally
         {

@@ -1,4 +1,5 @@
 @inherits PlanningComponentBase
+@inject IAppNotificationService Notifications
 @inject ILogger<DependencySuggestions> Logger
 
 <section aria-label="Dependency suggestions">
@@ -19,10 +20,6 @@
     {
         <section @key="run.Id" aria-label="Suggestion run">
             <h3>Suggestions — @run.State</h3>
-            @if (run.State == DependencySuggestionState.Failed)
-            {
-                <p role="alert">@(run.Error ?? "The suggestion run was interrupted. Retry to generate suggestions.")</p>
-            }
             @if (run.State is DependencySuggestionState.Pending or DependencySuggestionState.Failed or DependencySuggestionState.Stale)
             {
                 <FluentButton role="button" Disabled="@_busy" OnClick="@(() => RetryAsync(run.Id))">Regenerate</FluentButton>
@@ -68,12 +65,23 @@
     [Parameter] public EventCallback OnChanged { get; set; }
     protected override object PlanningIdentity => (Graph.ProjectId, Graph.SprintId);
     private DependencySuggestionRunDto[] _runs = [];
+    private readonly HashSet<int> _notifiedFailedRuns = [];
     private readonly HashSet<int> _selected = [];
+    private (int ProjectId, int? SprintId)? _loadedGraph;
     private long _loadGeneration;
     private bool _loading = true, _busy;
     private string _mode = "", _error = "";
 
-    protected override async Task OnParametersSetAsync() => await LoadAsync();
+    protected override async Task OnParametersSetAsync()
+    {
+        var graph = (Graph.ProjectId, Graph.SprintId);
+        if (_loadedGraph != graph)
+        {
+            _loadedGraph = graph;
+            _notifiedFailedRuns.Clear();
+        }
+        await LoadAsync();
+    }
 
     private async Task LoadAsync()
     {
@@ -87,6 +95,17 @@
                 $"api/projects/{project}/sprints/{sprint}/dependency-suggestions", Scope.Cancellation) ?? [];
             if (!Scope.IsCurrent || generation != _loadGeneration || project != Graph.ProjectId || revision != Graph.Revision) return;
             _runs = runs;
+            var newFailures = runs.Where(run => run.State == DependencySuggestionState.Failed
+                && _notifiedFailedRuns.Add(run.Id)).ToArray();
+            if (newFailures.Length == 1)
+            {
+                Notifications.ShowError(newFailures[0].Error
+                    ?? "The suggestion run failed. Check local AI availability and retry.");
+            }
+            else if (newFailures.Length > 1)
+            {
+                Notifications.ShowError($"{newFailures.Length} suggestion runs failed. Check local AI availability and retry.");
+            }
             _selected.IntersectWith(runs.SelectMany(run => run.Suggestions)
                 .Where(item => item.Decision == DependencySuggestionDecision.Pending).Select(item => item.Id));
             _error = "";
@@ -138,7 +157,12 @@
         {
             using var response = await send();
             if (!Scope.IsCurrent) return;
-            if (!response.IsSuccessStatusCode) { _error = await Http.ReadAsStringAsync(response.Content); return; }
+            if (!response.IsSuccessStatusCode)
+            {
+                var message = await Http.ReadAsStringAsync(response.Content);
+                Notifications.ShowError(string.IsNullOrWhiteSpace(message) ? "Unable to update dependency suggestions." : message);
+                return;
+            }
             _selected.Clear();
             _error = "";
             await OnChanged.InvokeAsync();
@@ -149,7 +173,7 @@
         {
             if (!Scope.IsCurrent) return;
             Logger.LogWarning(ex, "Dependency suggestion action failed");
-            _error = "Unable to update dependency suggestions. Retry.";
+            Notifications.ShowError("Unable to update dependency suggestions. Retry.");
         }
         finally { _busy = false; }
     }

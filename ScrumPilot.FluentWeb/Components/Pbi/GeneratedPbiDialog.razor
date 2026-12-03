@@ -22,11 +22,6 @@
                 </FluentButton>
             </header>
 
-            @if (!string.IsNullOrWhiteSpace(_errorMessage))
-            {
-                <FluentMessageBar Intent="MessageBarIntent.Error">@_errorMessage</FluentMessageBar>
-            }
-
             @if (_items.Count == 0)
             {
                 <AppEmptyState Title="No generated PBIs" Message="The generation response did not contain any PBIs." Icon="@(new Icons.Regular.Size24.DocumentText())" />
@@ -92,10 +87,6 @@
                         <FluentButton Appearance="ButtonAppearance.Primary" IconStart="@(new Icons.Regular.Size20.TaskListSquareLtr())" OnClick="SaveRemainingToBacklogAsync" Loading="_isCommitting" Disabled="_isCommitting">Add Remaining to Backlog (@PendingCount)</FluentButton>
                     </div>
                 }
-                else
-                {
-                    <FluentMessageBar Intent="MessageBarIntent.Success">All generated PBIs have been saved.</FluentMessageBar>
-                }
             }
         </section>
     </div>
@@ -116,7 +107,6 @@
     private int _currentIndex;
     private bool _isCommitting;
     private long _generation;
-    private string _errorMessage = string.Empty;
     private int PendingCount => _items.Count(item => item.State == GeneratedPbiSaveState.Pending);
 
     protected override void OnParametersSet()
@@ -138,7 +128,6 @@
             else
                 _items.AddRange(PBIs.Select(pbi => new GeneratedPbiReviewItem(pbi)));
             _currentIndex = 0;
-            _errorMessage = string.Empty;
         }
     }
 
@@ -165,11 +154,9 @@
             return;
         }
 
-        _errorMessage = string.Empty;
         if (!ProjectId.HasValue)
         {
-            _errorMessage = "Select a project before saving PBIs.";
-            Notifications.ShowError(_errorMessage);
+            Notifications.ShowWarning("Select a project before saving PBIs.");
             return;
         }
 
@@ -179,14 +166,14 @@
         {
             if (items.Any(item => item.Proposal is null && item.Pbi.GenerationRunId.HasValue))
             {
-                _errorMessage = "Project-generated stories require their proposal identities. Reopen the project generation run.";
+                Notifications.ShowError("Project-generated stories require their proposal identities. Reopen the project generation run.");
                 return;
             }
             if (items.Any(item => item.Proposal is not null))
             {
                 if (items.Any(item => item.Proposal is null))
                 {
-                    _errorMessage = "Do not mix legacy results with project proposals. Reload the generation preview.";
+                    Notifications.ShowError("Do not mix legacy results with project proposals. Reload the generation preview.");
                     return;
                 }
                 // Partial network failures leave completed groups marked saved; retries update the same durable identities.
@@ -196,10 +183,10 @@
                         new AcceptStoryProposal(item.Proposal!.ProposalId, item.Proposal.Pbi.Version, item.Pbi.Title,
                             item.Pbi.Description, item.Pbi.Priority, item.Pbi.StoryPoints)).ToList());
                     using var projectResponse = await Http.PostAsJsonAsync($"api/projects/{ProjectId.Value}/story-generation/accept", projectPayload);
-                    if (generation != _generation) return;
+                    if (!Scope.IsCurrent || generation != _generation) return;
                     if (!projectResponse.IsSuccessStatusCode)
                     {
-                        _errorMessage = "Could not save this run. Reload on a version conflict; retrying never creates another story.";
+                        Notifications.ShowError("Could not save this run. Reload on a version conflict; retrying never creates another story.");
                         return;
                     }
                     var saved = await Http.ReadFromJsonAsync<List<ProductBacklogItem>>(projectResponse.Content) ?? [];
@@ -226,13 +213,12 @@
             var endpoint = (asDraft ? "api/Pbi/createDraftPbis" : "api/Pbi/createStories") + $"?projectId={ProjectId.Value}";
             var payload = items.Select(item => item.Pbi).ToList();
             using var response = await Http.PostAsJsonAsync(endpoint, payload);
-            if (generation != _generation) return;
+            if (!Scope.IsCurrent || generation != _generation) return;
             if (!response.IsSuccessStatusCode)
             {
                 var details = await Http.ReadAsStringAsync(response.Content);
-                if (generation != _generation) return;
-                _errorMessage = string.IsNullOrWhiteSpace(details) ? "Failed to save PBIs." : $"Failed to save PBIs: {details}";
-                Notifications.ShowError(_errorMessage);
+                if (!Scope.IsCurrent || generation != _generation) return;
+                Notifications.ShowError(string.IsNullOrWhiteSpace(details) ? "Failed to save PBIs." : $"Failed to save PBIs: {details}");
                 return;
             }
 
@@ -251,8 +237,7 @@
         {
             if (!Scope.IsCurrent || generation != _generation) return;
             Logger.LogWarning(ex, "Failed to save generated PBIs");
-            _errorMessage = ex is TaskCanceledException ? "Saving PBIs timed out. Please try again." : "Could not confirm the save. Retry project proposals safely or reload the run.";
-            Notifications.ShowError(_errorMessage);
+            Notifications.ShowError(ex is TaskCanceledException ? "Saving PBIs timed out. Please try again." : "Could not confirm the save. Retry project proposals safely or reload the run.");
         }
         finally
         {

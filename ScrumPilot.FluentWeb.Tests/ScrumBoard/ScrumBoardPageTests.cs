@@ -52,6 +52,21 @@ public class ScrumBoardPageTests : FluentFrontendTestBase
     }
 
     [Fact]
+    public void Scrum_board_selects_the_first_open_sprint()
+    {
+        RegisterBoardData(SampleItems());
+
+        using var cut = Render<ScrumPilot.FluentWeb.Pages.ScrumBoard>();
+
+        cut.WaitForAssertion(() =>
+        {
+            var request = Assert.Single(Http.Requests,
+                item => item.Path.EndsWith("/pbi/getnondraftpbis", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains("sprintId=10", request.Query);
+        });
+    }
+
+    [Fact]
     public void Move_to_menu_sends_expected_request_and_updates_lane()
     {
         RegisterBoardData(SampleItems());
@@ -94,7 +109,8 @@ public class ScrumBoardPageTests : FluentFrontendTestBase
         cut.WaitForAssertion(() =>
         {
             Assert.Single(Http.RequestsTo(HttpMethod.Put, "api/Pbi"));
-            Assert.Contains("Could not save the status change", cut.Markup);
+            Assert.DoesNotContain("Could not save the status change", cut.Markup);
+            Notifications.Received(1).ShowError("Could not save the status change. The card was returned to its previous column.", "Move failed");
             Assert.Contains("Implement board", cut.FindComponents<BoardLane>().First(l => l.Instance.Lane.Status == PbiStatus.ToDo).Markup);
             Assert.DoesNotContain("Implement board", cut.FindComponents<BoardLane>().First(l => l.Instance.Lane.Status == PbiStatus.Done).Markup);
         });
@@ -260,11 +276,50 @@ public class DependencyChartPageTests : FluentFrontendTestBase
     }
 
     [Fact]
-    public void MissingSprintRequiresExplicitSelection()
+    public void MissingOpenSprintRequiresExplicitSelection()
     {
+        Http.OnGetJson("api/Sprint", Array.Empty<Sprint>());
         using var cut = Render<DependencyChartPage>();
-        cut.WaitForAssertion(() => Assert.Contains("Choose a sprint", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("No open sprint is available", cut.Markup));
         Assert.Empty(cut.FindComponents<SprintDependencyView>());
+    }
+
+    [Fact]
+    public void DependencyChartAutomaticallySelectsFirstOpenSprint()
+    {
+        var graph = new DependencyGraphDto(42, 10, 1,
+            [new(new ProductBacklogItem { PbiId = 1, ProjectId = 42, Title = "Work" }, "Ready", false, true, false, false, [], [])],
+            [], "", []);
+        Http.OnGetJson("api/Sprint", new[]
+        {
+            new Sprint { SprintId = 10, ProjectId = 42, SprintTitle = "Open sprint", IsOpen = true },
+            new Sprint { SprintId = 11, ProjectId = 42, SprintTitle = "Later sprint", IsOpen = true }
+        });
+        Http.OnGetJson("api/projects/42/sprints/10/dependency-graph", graph);
+
+        using var cut = Render<DependencyChartPage>();
+
+        cut.WaitForAssertion(() =>
+        {
+            var chart = cut.FindComponent<SprintDependencyView>();
+            Assert.Equal(10, chart.Instance.Graph.SprintId);
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DependencySuggestionsHonorTheirDisabledByDefaultFeatureFlag(bool enabled)
+    {
+        Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<FeatureOptions>>()
+            .Value.DependencySuggestions = enabled;
+        var graph = new DependencyGraphDto(42, 10, 1,
+            [new(new ProductBacklogItem { PbiId = 1, ProjectId = 42, Title = "Work" }, "Ready", false, true, false, false, [], [])],
+            [], "", []);
+
+        using var cut = Render<SprintDependencyView>(parameters => parameters.Add(component => component.Graph, graph));
+
+        Assert.Equal(enabled, cut.FindComponents<DependencySuggestions>().Count == 1);
     }
 
     [Fact]
@@ -285,7 +340,7 @@ public class DependencyChartPageTests : FluentFrontendTestBase
             var request = Assert.Single(Http.RequestsTo(HttpMethod.Put, "api/projects/42/dependencies"));
             var body = JsonSerializer.Deserialize<SetDependenciesRequest>(request.Body!, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
             Assert.Equal(7, body.ExpectedRevision);
-            Assert.Contains("Reload the changed graph", cut.Markup);
+            Notifications.Received(1).ShowError("Reload the changed graph.");
         });
     }
 

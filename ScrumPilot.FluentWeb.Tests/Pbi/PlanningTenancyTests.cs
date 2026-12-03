@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 using ScrumPilot.Client;
 using ScrumPilot.FluentWeb.Components.DependencyChart;
 using ScrumPilot.FluentWeb.Components.Pbi;
@@ -371,6 +372,26 @@ public sealed class PlanningTenancyTests : FluentFrontendTestBase
         Assert.Empty(payload.RejectIds);
         Assert.True(payload.ReplaceExisting);
         Assert.Equal(9, payload.ExpectedRevision);
+    }
+
+    [Fact]
+    public void Failed_suggestion_runs_are_summarized_by_a_single_toast()
+    {
+        Http.OnGetJson("api/organizations/2/projects/17/sprints/4/dependency-suggestions", new[]
+        {
+            new DependencySuggestionRunDto(1, 4, null, 9, DependencySuggestionState.Failed, "Local AI unavailable.", []),
+            new DependencySuggestionRunDto(2, 4, null, 9, DependencySuggestionState.Failed, "Local AI unavailable.", [])
+        });
+        using var scope = new WorkScope(Http.CreateClient(), 2, 17);
+        var graph = new DependencyGraphDto(17, 4, 9, [], [], "", []);
+        using var cut = Render<DependencySuggestions>(p => p.Add(x => x.CapturedWork, scope).Add(x => x.Graph, graph));
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Equal(2, cut.FindAll("h3").Count(element => element.TextContent.Contains("Suggestions — Failed")));
+            Assert.DoesNotContain("Local AI unavailable.", cut.Markup);
+            Notifications.Received(1).ShowError("2 suggestion runs failed. Check local AI availability and retry.");
+        });
     }
 
     [Fact]

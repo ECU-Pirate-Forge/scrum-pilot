@@ -26,7 +26,7 @@
     @if (_error.Length > 0) { <p role="alert">@_error</p> }
     @foreach (var diagnostic in Graph.Diagnostics) { <p role="alert">@diagnostic</p> }
     @if (Graph.Nodes.Length > 200) { <p>Large graph: use filters and the dependency list. No work has been omitted from readiness calculations.</p> }
-    @if (Graph.SprintId.HasValue)
+    @if (Features.Value.DependencySuggestions && Graph.SprintId.HasValue)
     {
         <DependencySuggestions CapturedWork="Scope" Graph="Graph" OnChanged="OnChanged" />
     }
@@ -263,7 +263,7 @@
     {
         if (!Scope.IsCurrent || _renderToken is not long token) return;
         try { await JS.InvokeVoidAsync("mermaidHelper.download", _id, format, token); }
-        catch (JSException ex) { Logger.LogWarning(ex, "Graph export failed"); _error = "Render the graph before exporting."; }
+        catch (JSException ex) { Logger.LogWarning(ex, "Graph export failed"); AppNotifications.ShowError("Unable to export the graph."); }
     }
     private async Task EditAsync(DependencyGraphNodeDto node)
     {
@@ -319,12 +319,12 @@
         {
             var reviews = await Http.GetFromJsonAsync<List<DependencyReview>>($"api/projects/{Graph.ProjectId}/dependency-reviews") ?? [];
             var review = reviews.SingleOrDefault(item => item.PbiId == id);
-            if (review is null) { _error = "No review record is available. Resolve child/prerequisite work and refresh."; return; }
+            if (review is null) { AppNotifications.ShowWarning("No review record is available. Resolve child/prerequisite work and refresh."); return; }
             await MutateAsync(() => Http.PostAsJsonAsync($"api/projects/{Graph.ProjectId}/dependencies/review",
                 new ReviewDependencyRequest(id, review.InvalidationRevision)));
         }
         catch (OperationCanceledException) when (!Scope.IsCurrent) { }
-        catch (HttpRequestException ex) { if (!Scope.IsCurrent) return; Logger.LogWarning(ex, "Review lookup failed"); _error = "Unable to load current acceptance review."; }
+        catch (HttpRequestException ex) { if (!Scope.IsCurrent) return; Logger.LogWarning(ex, "Review lookup failed"); AppNotifications.ShowError("Unable to load current acceptance review."); }
     }
     private async Task MutateAsync(Func<Task<HttpResponseMessage>> send)
     {
@@ -332,12 +332,18 @@
         try
         {
             using var response = await send();
-            if (!response.IsSuccessStatusCode) { _error = await Http.ReadAsStringAsync(response.Content); return; }
+            if (!response.IsSuccessStatusCode)
+            {
+                var message = await Http.ReadAsStringAsync(response.Content);
+                if (Scope.IsCurrent) AppNotifications.ShowError(string.IsNullOrWhiteSpace(message) ? "Unable to update dependencies." : message);
+                return;
+            }
             CancelEdit(); _error = "";
+            AppNotifications.ShowSuccess("Dependency changes saved.");
             await OnChanged.InvokeAsync();
         }
         catch (OperationCanceledException) when (!Scope.IsCurrent) { }
-        catch (HttpRequestException ex) { if (!Scope.IsCurrent) return; Logger.LogWarning(ex, "Dependency update failed"); _error = "Unable to update dependencies."; }
+        catch (HttpRequestException ex) { if (!Scope.IsCurrent) return; Logger.LogWarning(ex, "Dependency update failed"); AppNotifications.ShowError("Unable to update dependencies."); }
     }
     private async Task SavedAsync(ProductBacklogItem item) { _selected = null; await OnChanged.InvokeAsync(); }
 }

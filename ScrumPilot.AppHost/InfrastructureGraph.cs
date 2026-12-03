@@ -132,6 +132,8 @@ public static class InfrastructureGraph
         var initialize = builder.Configuration.GetValue<bool>("Infrastructure:Initialize");
         var gitHubIntegration = builder.Configuration.GetValue<bool>("Features:GitHubIntegration");
         var gitHubIntegrationValue = gitHubIntegration.ToString().ToLowerInvariant();
+        var dependencySuggestions = builder.Configuration.GetValue<bool>("Features:DependencySuggestions");
+        var dependencySuggestionsValue = dependencySuggestions.ToString().ToLowerInvariant();
 
         var migration = builder.AddDotnetProject("database-init", "../ScrumPilot.API/ScrumPilot.API.csproj", configure =>
         {
@@ -141,6 +143,7 @@ public static class InfrastructureGraph
         // var migration = builder.AddProject<Projects.ScrumPilot_API>("database-init", launchProfileName: null)
             .WithArgs(initialize ? "--initialize" : "--migrate")
             .WithEnvironment("Features__GitHubIntegration", gitHubIntegrationValue)
+            .WithEnvironment("Features__DependencySuggestions", dependencySuggestionsValue)
             .WithReference(control, "control")
             .WithReference(runtime, "tenant-server")
             .WithReference(admin, "tenant-admin");
@@ -158,6 +161,7 @@ public static class InfrastructureGraph
 
         var api = builder.AddDotnetProject("webapi", "../ScrumPilot.API/ScrumPilot.API.csproj")
             .WithEnvironment("Features__GitHubIntegration", gitHubIntegrationValue)
+            .WithEnvironment("Features__DependencySuggestions", dependencySuggestionsValue)
             .WithReference(control, "control")
             .WithReference(runtime, "tenant-server")
             .WithReference(admin, "tenant-admin")
@@ -212,6 +216,7 @@ public static class InfrastructureGraph
             
         // web.WithEnvironment("Features__GitHubIntegration", gitHubIntegrationValue);
         fluent.WithEnvironment("Features__GitHubIntegration", gitHubIntegrationValue);
+        fluent.WithEnvironment("Features__DependencySuggestions", dependencySuggestionsValue);
         // var webGateway = builder.AddBlazorGateway("web-gateway")
         //     .WithBlazorClientApp(web, proxyTelemetry: true).WithExternalHttpEndpoints()
         //     .WithEnvironment("Logging__LogLevel__Microsoft.AspNetCore", "Warning")

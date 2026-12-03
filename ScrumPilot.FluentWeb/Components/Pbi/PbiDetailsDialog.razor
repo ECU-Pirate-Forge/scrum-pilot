@@ -22,14 +22,6 @@
                 </FluentButton>
             </header>
 
-            @if (!string.IsNullOrWhiteSpace(_errorMessage))
-            {
-                <FluentMessageBar Intent="MessageBarIntent.Error">@_errorMessage</FluentMessageBar>
-            }
-            @if (_aiSuggestion)
-            {
-                <FluentMessageBar Intent="MessageBarIntent.Info">AI suggestions loaded. Review and save to apply them.</FluentMessageBar>
-            }
             @if (_loadingLookups)
             {
                 <AppLoadingState Message="Loading editor options..." />
@@ -126,11 +118,9 @@
     private bool _saving;
     private bool _deleting;
     private bool _improving;
-    private bool _aiSuggestion;
     private bool _titleRequired;
     private bool _confirmDelete;
     private bool _flagDialogOpen;
-    private string _errorMessage = string.Empty;
     private string? _currentUserId;
     private string? _currentUserName;
     private List<Epic> _epics = [];
@@ -153,9 +143,7 @@
         {
             _loadedPbi = Pbi;
             _draft = Clone(Pbi);
-            _errorMessage = string.Empty;
             _titleRequired = false;
-            _aiSuggestion = false;
             _confirmDelete = false;
             _flagDialogOpen = false;
         }
@@ -223,13 +211,11 @@
         if (string.IsNullOrWhiteSpace(_draft.Title))
         {
             _titleRequired = true;
-            _errorMessage = "Save failed: Title is required.";
             return;
         }
 
         _saving = true;
         _titleRequired = false;
-        _errorMessage = string.Empty;
         _draft.Title = _draft.Title.Trim();
         _draft.IssueLink = string.IsNullOrWhiteSpace(_draft.IssueLink) ? null : _draft.IssueLink.Trim();
         _draft.LastUpdated = DateTime.UtcNow;
@@ -248,7 +234,7 @@
             {
                 if (!ProjectId.HasValue)
                 {
-                    _errorMessage = "Save failed: select a project first.";
+                    Notifications.ShowWarning("Select a project before saving this PBI.");
                     return;
                 }
 
@@ -259,19 +245,18 @@
                 response = await Http.PutAsJsonAsync("api/Pbi", _draft);
             }
 
+            using var ownedResponse = response;
+            if (!Scope.IsCurrent) return;
             if (!response.IsSuccessStatusCode)
             {
-                _errorMessage = "Save failed. Your changes were not applied.";
-                Notifications.ShowError(_errorMessage);
+                Notifications.ShowError("Save failed. Your changes were not applied.");
                 return;
             }
 
-            using var ownedResponse = response;
             var saved = await Http.ReadFromJsonAsync<ProductBacklogItem>(response.Content) ?? _draft;
             Scope.ThrowIfStale();
             Copy(saved, Pbi);
             _draft = Clone(Pbi);
-            _aiSuggestion = false;
             Notifications.ShowSuccess("PBI saved.");
             await OnSaved.InvokeAsync(Pbi);
         }
@@ -280,8 +265,7 @@
         {
             if (!Scope.IsCurrent) return;
             Logger.LogWarning(ex, "Failed to save PBI {PbiId}", _draft.PbiId);
-            _errorMessage = "Save failed. Unable to connect to the server.";
-            Notifications.ShowError(_errorMessage);
+            Notifications.ShowError("Save failed. Unable to connect to the server.");
         }
         finally
         {
@@ -291,7 +275,6 @@
 
     private async Task CancelAsync()
     {
-        _errorMessage = string.Empty;
         _confirmDelete = false;
         _flagDialogOpen = false;
         await OnCancelled.InvokeAsync();
@@ -305,14 +288,14 @@
         }
 
         _improving = true;
-        _errorMessage = string.Empty;
         var capturedPbi = Pbi;
         try
         {
             var response = await Http.PostAsJsonAsync("api/Pbi/ImprovePbi", Pbi);
+            if (!Scope.IsCurrent) return;
             if (!response.IsSuccessStatusCode)
             {
-                _errorMessage = "AI improvement failed. Please try again.";
+                Notifications.ShowError("AI improvement failed. Please try again.");
                 return;
             }
 
@@ -328,14 +311,14 @@
                 _draft.Type = improved.Type;
                 _draft.Priority = improved.Priority;
                 _draft.StoryPoints = improved.StoryPoints;
-                _aiSuggestion = true;
+                Notifications.ShowInfo("AI suggestions loaded. Review and save to apply them.");
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             if (!Scope.IsCurrent) return;
             Logger.LogWarning(ex, "Failed to improve PBI {PbiId}", Pbi.PbiId);
-            _errorMessage = "Failed to connect to server.";
+            Notifications.ShowError("Failed to connect to server.");
         }
         finally
         {
@@ -357,15 +340,14 @@
         Pbi.IsFlagged = !wasFlagged;
         Pbi.LastUpdated = DateTime.UtcNow;
         _flagDialogOpen = false;
-        _errorMessage = string.Empty;
-
         try
         {
             var update = await Http.PutAsJsonAsync("api/Pbi", Pbi);
+            if (!Scope.IsCurrent) return;
             if (!update.IsSuccessStatusCode)
             {
                 Pbi.IsFlagged = wasFlagged;
-                _errorMessage = "Unable to update the flag.";
+                Notifications.ShowError("Unable to update the flag.");
                 return;
             }
 
@@ -377,9 +359,14 @@
                 CreatedDate = DateTime.UtcNow
             };
             var posted = await Http.PostAsJsonAsync("api/comments", comment);
+            if (!Scope.IsCurrent) return;
             if (!posted.IsSuccessStatusCode)
             {
-                _errorMessage = "Flag updated, but the flag reason comment could not be posted.";
+                Notifications.ShowWarning("Flag updated, but the flag reason comment could not be posted.");
+            }
+            else
+            {
+                Notifications.ShowSuccess(wasFlagged ? "Flag removed." : "PBI flagged.");
             }
 
             _draft = Clone(Pbi);
@@ -391,7 +378,7 @@
             if (!Scope.IsCurrent) return;
             Logger.LogWarning(ex, "Failed to flag PBI {PbiId}", Pbi.PbiId);
             Pbi.IsFlagged = wasFlagged;
-            _errorMessage = "Unable to update the flag.";
+            Notifications.ShowError("Unable to update the flag.");
         }
     }
 
@@ -403,23 +390,24 @@
         }
 
         _deleting = true;
-        _errorMessage = string.Empty;
         try
         {
             var response = await Http.DeleteAsync($"api/Pbi/{Pbi.PbiId}");
+            if (!Scope.IsCurrent) return;
             if (!response.IsSuccessStatusCode)
             {
-                _errorMessage = "Failed to delete PBI.";
+                Notifications.ShowError("Failed to delete PBI.");
                 return;
             }
 
+            Notifications.ShowSuccess("PBI deleted.");
             await OnDeleted.InvokeAsync(Pbi.PbiId);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             if (!Scope.IsCurrent) return;
             Logger.LogWarning(ex, "Failed to delete PBI {PbiId}", Pbi.PbiId);
-            _errorMessage = "Failed to connect to server.";
+            Notifications.ShowError("Failed to connect to server.");
         }
         finally
         {

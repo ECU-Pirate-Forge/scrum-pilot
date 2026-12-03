@@ -1,4 +1,5 @@
 @inject HttpClient Http
+@inject IAppNotificationService Notifications
 @inject ILogger<OrganizationDetails> Logger
 @implements IDisposable
 
@@ -73,7 +74,7 @@
             if (!response.IsSuccessStatusCode)
             {
                 var error = await ErrorAsync(response, "Unable to rename the organization.");
-                if (IsCurrent(generation, organizationId)) _error = error;
+                if (IsCurrent(generation, organizationId)) Notifications.ShowError(error);
                 return;
             }
             var updated = await response.Content.ReadFromJsonAsync<OrganizationSummaryDto>();
@@ -83,13 +84,14 @@
                 _sourceName = updated.Name;
                 _dirty = false;
                 _error = null;
+                Notifications.ShowSuccess("Organization renamed.");
                 await OrganizationChanged.InvokeAsync(updated);
             }
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Unable to rename organization {OrganizationId}", organizationId);
-            if (IsCurrent(generation, organizationId)) _error = "Unable to rename the organization.";
+            if (IsCurrent(generation, organizationId)) Notifications.ShowError("Unable to rename the organization.");
         }
         finally
         {

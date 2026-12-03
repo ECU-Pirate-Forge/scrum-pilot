@@ -22,7 +22,6 @@
 else
 {
     @if (_error.Length > 0) { <p role="alert">@_error</p> }
-    @if (_notice.Length > 0) { <p role="status">@_notice</p> }
     @* <FluentButton OnClick="LoadAsync">Refresh work</FluentButton> *@
     <section class="task-planning-workspace" aria-label="Create tasks from existing work">
         <div class="sp-panel task-planning-source-column">
@@ -206,7 +205,7 @@ else
     private readonly List<TaskCreationProposalEditor> _creationProposals = [];
     private TaskGenerationPreviewDto? _githubPreview;
     private TaskCreationPreviewDto? _creationPreview;
-    private string _branch = "main", _sourcePaths = "", _error = "", _notice = "";
+    private string _branch = "main", _sourcePaths = "", _error = "";
     private bool _busy, _githubEnabled;
     private long _loadGeneration;
     private IEnumerable<ProductBacklogItem> EligibleSources => _items.Where(item =>
@@ -311,11 +310,12 @@ else
                 _manualTitle,
                 _manualDescription,
                 _manualPrerequisiteIds));
-        if (!response.IsSuccessStatusCode) { _error = await Http.ReadAsStringAsync(response.Content); return; }
+        if (!response.IsSuccessStatusCode) { await NotifyResponseErrorAsync(response, "Unable to create the task."); return; }
         _manualTitle = "";
         _manualDescription = "";
         _manualPrerequisiteIds = [];
         await LoadAsync();
+        if (Scope.IsCurrent) AppNotifications.ShowSuccess("Draft task created.");
     });
 
     private async Task GenerateTasksAsync(bool replaceGeneratedTasks) => await ExecuteAsync(async () =>
@@ -323,12 +323,13 @@ else
         using var response = await Http.PostAsJsonAsync(
             $"api/projects/{ProjectId}/task-creation/preview",
             new GenerateTaskCreationPreviewRequest([_sourcePbiId], Guid.NewGuid().ToString("N"), replaceGeneratedTasks));
-        if (!response.IsSuccessStatusCode) { _error = await Http.ReadAsStringAsync(response.Content); return; }
+        if (!response.IsSuccessStatusCode) { await NotifyResponseErrorAsync(response, "Unable to generate task proposals."); return; }
         _creationPreview = await Http.ReadFromJsonAsync<TaskCreationPreviewDto>(response.Content);
         _manualPrerequisiteIds = [];
         _creationProposals.Clear();
         foreach (var task in _creationPreview?.Tasks ?? [])
             _creationProposals.Add(new(task.Key, JsonSerializer.Serialize(task, EditorJson)));
+        if (Scope.IsCurrent) AppNotifications.ShowSuccess("Task preview generated.");
     });
 
     private async Task AcceptCreatedTasksAsync(bool asDraft) => await ExecuteAsync(async () =>
@@ -340,11 +341,12 @@ else
         using var response = await Http.PostAsJsonAsync(
             $"api/projects/{ProjectId}/task-creation/accept",
             new AcceptTaskCreationProposalsRequest(_creationPreview.GenerationRunId, tasks, asDraft));
-        if (!response.IsSuccessStatusCode) { _error = await Http.ReadAsStringAsync(response.Content); return; }
+        if (!response.IsSuccessStatusCode) { await NotifyResponseErrorAsync(response, "Unable to save task proposals."); return; }
         _creationPreview = null;
         _creationProposals.Clear();
         _manualPrerequisiteIds = [];
         await LoadAsync();
+        if (Scope.IsCurrent) AppNotifications.ShowSuccess("Selected task proposals saved.");
     });
 
     private async Task DeleteTaskAsync(ProductBacklogItem task) => await ExecuteAsync(async () =>
@@ -354,18 +356,20 @@ else
             return;
         using var response = await Http.DeleteAsync(
             $"api/projects/{ProjectId}/task-creation/{task.PbiId}");
-        if (!response.IsSuccessStatusCode) { _error = await Http.ReadAsStringAsync(response.Content); return; }
+        if (!response.IsSuccessStatusCode) { await NotifyResponseErrorAsync(response, "Unable to remove the task."); return; }
         await LoadAsync();
+        if (Scope.IsCurrent) AppNotifications.ShowSuccess("Task removed.");
     });
 
     private async Task CreateSnapshotAsync() => await ExecuteAsync(async () =>
     {
         var project = ProjectId;
         using var response = await Http.PostAsJsonAsync($"api/projects/{project}/repository/snapshots", new CreateRepositorySnapshotRequest(_branch));
-        if (!response.IsSuccessStatusCode) { _error = await Http.ReadAsStringAsync(response.Content); return; }
+        if (!response.IsSuccessStatusCode) { await NotifyResponseErrorAsync(response, "Unable to create a repository snapshot."); return; }
         var snapshot = await Http.ReadFromJsonAsync<RepositorySnapshot>(response.Content);
         await LoadAsync();
         _snapshotId = snapshot?.RepositorySnapshotId ?? 0;
+        if (Scope.IsCurrent) AppNotifications.ShowSuccess("Repository branch snapshot verified.");
     });
 
     private async Task GenerateAsync() => await ExecuteAsync(async () =>
@@ -374,11 +378,12 @@ else
         using var response = await Http.PostAsJsonAsync($"api/projects/{project}/task-generation/preview",
             new GenerateTaskPreviewRequest(_selectedStories.Order().ToArray(), _snapshotId,
                 _sourcePaths.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), Guid.NewGuid().ToString("N")));
-        if (!response.IsSuccessStatusCode) { _error = await Http.ReadAsStringAsync(response.Content); return; }
+        if (!response.IsSuccessStatusCode) { await NotifyResponseErrorAsync(response, "Unable to generate repository-bound task proposals."); return; }
         _githubPreview = await Http.ReadFromJsonAsync<TaskGenerationPreviewDto>(response.Content);
         _githubProposals.Clear();
         foreach (var task in _githubPreview?.Tasks ?? [])
             _githubProposals.Add(new(task.Key, JsonSerializer.Serialize(task, EditorJson)));
+        if (Scope.IsCurrent) AppNotifications.ShowSuccess("Repository-bound task preview generated.");
     });
 
     private async Task AcceptAsync(bool asDraft) => await ExecuteAsync(async () =>
@@ -390,28 +395,28 @@ else
                 ?? throw new JsonException()).ToArray();
         using var response = await Http.PostAsJsonAsync($"api/projects/{project}/task-generation/accept",
             new AcceptTaskProposalsRequest(_githubPreview.GenerationRunId, tasks, asDraft));
-        if (!response.IsSuccessStatusCode) { _error = await Http.ReadAsStringAsync(response.Content); return; }
+        if (!response.IsSuccessStatusCode) { await NotifyResponseErrorAsync(response, "Unable to save repository-bound task proposals."); return; }
         _githubPreview = null;
         _githubProposals.Clear();
         await LoadAsync();
+        if (Scope.IsCurrent) AppNotifications.ShowSuccess("Selected repository-bound task proposals saved.");
     });
     private async Task CopyAsync(string text)
     {
         if (!Scope.IsCurrent) return;
         _error = "";
-        _notice = "";
         try
         {
             var copied = await JS.InvokeAsync<bool>("mermaidHelper.copyText", text);
             if (!Scope.IsCurrent) return;
-            if (copied) _notice = "Copied to clipboard.";
-            else _error = "Could not copy to the clipboard.";
+            if (copied) AppNotifications.ShowSuccess("Copied to clipboard.");
+            else AppNotifications.ShowError("Could not copy to the clipboard.");
         }
         catch (JSException ex)
         {
             if (!Scope.IsCurrent) return;
             Logger.LogWarning(ex, "Task proposal clipboard copy failed");
-            _error = "Could not copy to the clipboard.";
+            AppNotifications.ShowError("Could not copy to the clipboard.");
         }
     }
     private async Task ExecuteAsync(Func<Task> action)
@@ -425,10 +430,19 @@ else
         {
             if (!Scope.IsCurrent) return;
             Logger.LogWarning(ex, "Task planning operation failed");
-            _error = ex is JsonException ? "A proposal contains invalid JSON."
-                : "Planning failed or timed out. Check configuration and retry.";
+            if (ex is JsonException)
+                _error = "A proposal contains invalid JSON.";
+            else
+                AppNotifications.ShowError("Planning failed or timed out. Check configuration and retry.");
         }
         finally { _busy = false; }
+    }
+
+    private async Task NotifyResponseErrorAsync(HttpResponseMessage response, string fallback)
+    {
+        var message = await Http.ReadAsStringAsync(response.Content);
+        if (Scope.IsCurrent)
+            AppNotifications.ShowError(string.IsNullOrWhiteSpace(message) ? fallback : message);
     }
 
     private sealed class ProposalEditor(string key, string json)

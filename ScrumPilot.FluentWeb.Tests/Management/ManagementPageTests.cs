@@ -214,9 +214,16 @@ public class ManagementPageTests : FluentFrontendTestBase
         {
             Assert.Single(Http.RequestsTo(HttpMethod.Post, $"{path}/11/share-link"));
             Assert.Single(clipboard.Invocations);
-            Assert.Contains(clipboardBlocked ? "Clipboard access was unavailable." : "Invitation link copied.", cut.Markup);
-            if (clipboardBlocked) Assert.Equal(url, cut.Find("input[readonly]").GetAttribute("value"));
-            else Assert.DoesNotContain(url, cut.Markup);
+            if (clipboardBlocked)
+            {
+                Assert.Contains("Clipboard access was unavailable.", cut.Markup);
+                Assert.Equal(url, cut.Find("input[readonly]").GetAttribute("value"));
+            }
+            else
+            {
+                Notifications.Received(1).ShowSuccess("Invitation link copied.");
+                Assert.DoesNotContain(url, cut.Markup);
+            }
         });
     }
 
@@ -289,7 +296,7 @@ public class ManagementPageTests : FluentFrontendTestBase
         cut.Find("fluent-button[data-action='invite']").Click();
         cut.WaitForAssertion(() =>
         {
-            Assert.Contains("Unable to send invitation.", cut.Markup);
+            Notifications.Received(1).ShowError("Unable to send invitation.");
             Assert.Single(cut.FindAll("fluent-button[data-action='copy-invite-link']"));
         });
     }

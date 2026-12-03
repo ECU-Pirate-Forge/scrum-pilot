@@ -74,8 +74,26 @@ public sealed class WorkLifetimeTests : FluentFrontendTestBase
         cut.WaitForAssertion(() => Assert.DoesNotContain("Loading", cut.Markup));
 
         await cut.InvokeAsync(() => Task.CompletedTask);
-        if (superseded) Assert.Empty(notifications.ReceivedCalls());
-        else Assert.NotEmpty(notifications.ReceivedCalls());
+        if (superseded)
+        {
+            Assert.Empty(notifications.ReceivedCalls());
+            Assert.DoesNotContain("Unable to load", cut.Markup);
+            Assert.DoesNotContain("Failed to load", cut.Markup);
+        }
+        else if (page == "scrum-board" && delayedResource == "Sprint")
+        {
+            notifications.Received(1).ShowWarning("Some board filter options could not be loaded.");
+        }
+        else
+        {
+            Assert.Empty(notifications.ReceivedCalls());
+            Assert.Contains(page switch
+            {
+                "backlog" => "Unable to load the backlog. Try again later.",
+                "scrum-board" => "Unable to load PBIs from the server.",
+                _ => "Failed to load PBI data. Please go back and try again."
+            }, cut.Markup);
+        }
     }
 
     private sealed class LoadTestPage : ComponentBase
