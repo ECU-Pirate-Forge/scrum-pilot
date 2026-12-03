@@ -35,6 +35,20 @@ public sealed class ProjectGenerationUiTests : FluentFrontendTestBase
         });
     }
 
+    [Fact]
+    public void AddProblemStatementHasStepOneMarker()
+    {
+        using var client = Http.CreateClient();
+        using var scope = new WorkScope(client, 2, 17);
+        Http.OnGetJson("api/organizations/2/projects/17/problem-statements", Array.Empty<ProblemStatement>());
+        Http.OnGetJson("api/organizations/2/projects/17/story-generation", Array.Empty<ProjectStoryRunResult>());
+        using var cut = Render<ProjectStoryGenerationPanel>(p => p.Add(c => c.ProjectId, 17).Add(c => c.CapturedWork, scope));
+
+        var step = cut.Find("legend.project-generation-add-legend .project-generation-step-number");
+        Assert.Equal("1", step.TextContent.Trim());
+        Assert.Contains("Add a problem statement", step.Parent!.TextContent);
+    }
+
     [Theory]
     [InlineData(OrganizationRole.Owner, true)]
     [InlineData(OrganizationRole.Member, false)]

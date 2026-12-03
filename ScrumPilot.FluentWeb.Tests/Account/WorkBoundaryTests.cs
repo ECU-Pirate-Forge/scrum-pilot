@@ -4,6 +4,7 @@ using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.FluentUI.AspNetCore.Components;
 using ScrumPilot.Client;
 using ScrumPilot.FluentWeb.Layout;
 using ScrumPilot.FluentWeb.Services;
@@ -45,6 +46,30 @@ public sealed class WorkBoundaryTests : FluentFrontendTestBase
         Assert.Same(scope, cut.FindComponent<ScopeProbe>().Instance.Work);
         Assert.True(scope.IsCurrent);
         Assert.Empty(Http.RequestsTo(HttpMethod.Put, "api/user/settings"));
+    }
+
+    [Fact]
+    public async Task Selecting_organization_or_project_closes_its_menu()
+    {
+        RegisterSession();
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/organizations/1/backlog?projectId=7");
+        using var cut = Render<MainLayout>();
+
+        var organizationMenu = cut.FindComponents<FluentMenu>()[0].Instance;
+        await cut.InvokeAsync(() => organizationMenu.OpenMenuAsync());
+        var invocationsBeforeOrganizationSelection = JSInterop.Invocations.Count;
+        var organization = cut.FindAll("fluent-menu-item").Single(item => item.TextContent.Trim() == "First");
+        await organization.TriggerEventAsync("onmenuitemchange",
+            new Microsoft.FluentUI.AspNetCore.Components.MenuItemEventArgs { Id = organization.Id, Checked = true });
+        Assert.True(JSInterop.Invocations.Count > invocationsBeforeOrganizationSelection);
+
+        var projectMenu = cut.FindComponents<FluentMenu>()[1].Instance;
+        await cut.InvokeAsync(() => projectMenu.OpenMenuAsync());
+        var invocationsBeforeProjectSelection = JSInterop.Invocations.Count;
+        var project = cut.FindAll("fluent-menu-item").Single(item => item.TextContent.Trim() == "Project 1");
+        await project.TriggerEventAsync("onmenuitemchange",
+            new Microsoft.FluentUI.AspNetCore.Components.MenuItemEventArgs { Id = project.Id, Checked = true });
+        Assert.True(JSInterop.Invocations.Count > invocationsBeforeProjectSelection);
     }
 
     [Fact]

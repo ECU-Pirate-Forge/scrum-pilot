@@ -15,7 +15,10 @@
     <div class="project-generation-layout">
         <section class="sp-panel project-generation-sources" aria-label="Problem source management">
             <fieldset class="project-generation-add" disabled="@_busy">
-                <legend>Add a problem statement</legend>
+                <legend class="project-generation-add-legend">
+                    <span class="project-generation-step-number">1</span>
+                    Add a problem statement
+                </legend>
                 <div class="project-generation-fields">
                     <label>Title <input @bind="_title" maxlength="200" /></label>
                     <label>Problem <textarea @bind="_text" rows="4"></textarea></label>

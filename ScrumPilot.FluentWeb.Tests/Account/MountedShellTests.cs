@@ -231,6 +231,21 @@ public sealed class MountedShellTests : BunitContext
     }
 
     [Fact]
+    public void Navigation_labels_use_PBI_wording()
+    {
+        var navigation = new MountedNavigation("organizations/3/backlog");
+        Services.AddFluentUIComponents();
+        Services.AddSingleton<NavigationManager>(navigation);
+        Services.AddScoped<OrganizationStateService>();
+        Services.AddScoped<ProjectStateService>();
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        using var cut = Render<NavMenu>();
+
+        Assert.Contains("PBI Planning", cut.Markup);
+        Assert.Contains("Draft PBIs", cut.Markup);
+    }
+
+    [Fact]
     public async Task First_project_selection_from_real_backlog_boundary_uses_the_radio_change_event()
     {
         var navigation = new MountedNavigation("organizations/3/backlog");
