@@ -9,7 +9,7 @@
          @ondragstart="HandleDragStartAsync"
          @onclick="OpenAsync"
          @onkeydown="HandleKeyDownAsync"
-         aria-label="@($"PBI {Item.PbiId}: {Item.Title}. Status {StatusLabel(Item.Status)}")">
+         aria-label="@($"{Item.Type} {Item.ProjectNumber}: {Item.Title}. Status {StatusLabel(Item.Status)}")">
     <div class="board-card__stripe" aria-hidden="true"></div>
     <div class="board-card__body">
         <header class="board-card__header">
@@ -31,7 +31,7 @@
                 <FluentMenu>
                     <FluentMenuButton Appearance="ButtonAppearance.Subtle"
                                       IconStart="@(new Icons.Regular.Size20.MoreHorizontal().WithColor("currentColor"))"
-                                      Title="@($"Move PBI {Item.PbiId}")" />
+                                      Title="@($"Move {Item.Type} {Item.ProjectNumber}")" />
                     <FluentMenuList>
                         @foreach (var status in MoveStatuses)
                         {
@@ -43,7 +43,7 @@
         </header>
 
         <h3>@Item.Title</h3>
-        <p class="board-card__id">PBI #@Item.PbiId</p>
+        <p class="board-card__id">@Item.Type #@Item.ProjectNumber</p>
 
         @if (Tasks.Count > 0)
         {

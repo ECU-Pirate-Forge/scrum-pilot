@@ -135,10 +135,12 @@
 
     private void StartEdit(ProductBacklogItem pbi) => _editing = new ProductBacklogItem
     {
-        PbiId = pbi.PbiId, ProjectId = pbi.ProjectId, Title = pbi.Title, Description = pbi.Description,
+        PbiId = pbi.PbiId, ProjectNumber = pbi.ProjectNumber, ProjectId = pbi.ProjectId, Title = pbi.Title, Description = pbi.Description,
         Type = pbi.Type, Status = pbi.Status, Priority = pbi.Priority, StoryPoints = pbi.StoryPoints,
         SprintId = pbi.SprintId, EpicId = pbi.EpicId, AssignedToUserId = pbi.AssignedToUserId,
         IssueLink = pbi.IssueLink, DependsOnPbiId = pbi.DependsOnPbiId, Origin = pbi.Origin,
+        DependsOnProjectNumber = pbi.DependsOnProjectNumber, DependsOnType = pbi.DependsOnType,
+        ProblemProjectNumber = pbi.ProblemProjectNumber,
         IsDraft = pbi.IsDraft, IsFlagged = pbi.IsFlagged, DateCreated = pbi.DateCreated,
         LastUpdated = pbi.LastUpdated
     };

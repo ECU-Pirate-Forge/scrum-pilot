@@ -96,7 +96,7 @@ else
         var truncated = DependencyGraphMermaid.Escape(title.Length > 40 ? title[..40] + "…" : title);
         var state = pbi.Status == PbiStatus.Done ? "Done" : pbi.Status.ToString();
         var flag = pbi.IsFlagged ? " • Flagged" : string.Empty;
-        return $"#{pbi.PbiId} {truncated} ({state}{flag})";
+        return $"{pbi.Type} #{pbi.ProjectNumber} {truncated} ({state}{flag})";
     }
 
     private static string NodeClass(ProductBacklogItem pbi) => pbi.IsFlagged

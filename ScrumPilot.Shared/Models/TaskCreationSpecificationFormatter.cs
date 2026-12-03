@@ -9,7 +9,7 @@ public static class TaskCreationSpecificationFormatter
         var text = new StringBuilder();
         text.AppendLine($"# Implementation task: {title}");
         text.AppendLine($"\n## Source work item");
-        text.AppendLine($"#{source.PbiId} ({source.Type}): {source.Title}");
+        text.AppendLine($"{source.Type} #{source.ProjectNumber}: {source.Title}");
         text.AppendLine(source.Description);
         text.AppendLine("\n## Task");
         text.AppendLine(description);

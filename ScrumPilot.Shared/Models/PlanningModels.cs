@@ -22,6 +22,7 @@ public class ProjectGuidelinesRevision
 public class ProblemStatement
 {
     public int ProblemStatementId { get; set; }
+    public int ProjectNumber { get; set; }
     public int ProjectId { get; set; }
     public required string Title { get; set; }
     public required string Text { get; set; }

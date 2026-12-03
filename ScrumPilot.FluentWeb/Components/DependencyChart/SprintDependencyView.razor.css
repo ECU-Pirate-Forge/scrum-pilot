@@ -1,3 +1,23 @@
+.sprint-dependencies {
+    min-width: 0;
+}
+
+.sprint-dependencies select,
+.sprint-dependencies input {
+    max-width: 100%;
+}
+
+[role="toolbar"] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem;
+}
+
+.dependency-list {
+    max-width: 100%;
+    overflow-x: auto;
+}
+
 .dependency-chart {
     height: 60vh;
     min-height: 20rem;

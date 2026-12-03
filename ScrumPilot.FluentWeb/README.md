@@ -28,7 +28,8 @@ dotnet test .\ScrumPilot.FluentWeb.Tests\ScrumPilot.FluentWeb.Tests.csproj --con
 dotnet publish .\ScrumPilot.FluentWeb\ScrumPilot.FluentWeb.csproj --configuration Release
 ```
 
-Both clients remain supported. Parity requires a feature/visualization inventory,
+Both clients remain supported; MudBlazor Web is deprecated and FluentWeb is
+preferred. Parity requires a feature/visualization inventory,
 same-ID multi-organization behavior, desktop/mobile and theme checks, keyboard/
 focus, readable charts/legends/tooltips, and polished load/empty/error states.
 Matching page names does not authorize retiring Web.
@@ -44,7 +45,7 @@ details and exports. Readiness is not file-edit approval.
 All planning requests and project-work hub subscriptions capture the same
 organization/project `WorkScope`. Navigation retires old loads, saves, dialogs
 and chart callbacks, even when an underlying handler ignores cancellation.
-Both Mermaid helpers retain DOM ownership/latest-render protection and strict
-content handling. See [planning guides](../docs/index.md#guided-planning-and-bounded-ai-handoffs).
+The dependency graph renders SVG directly, with ownership checks for viewport
+controls and exports. See [planning guides](../docs/index.md#guided-planning-and-bounded-ai-handoffs).
 
 See [architecture](../docs/architecture.md) and [testing](../docs/codebase/TESTING.md).

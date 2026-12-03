@@ -64,7 +64,7 @@ else if (CanLink && Pbi.PbiId > 0 && Pbi.Type == PbiType.Story)
                     <option value="0">Select a source</option>
                     @foreach (var source in _sources.Where(s => !s.IsArchived))
                     {
-                        <option value="@source.ProblemStatementId">#@source.ProblemStatementId — @source.Title</option>
+                        <option value="@source.ProblemStatementId">#@source.ProjectNumber — @source.Title</option>
                     }
                 </select>
             </label>
@@ -125,6 +125,8 @@ else if (CanLink && Pbi.PbiId > 0 && Pbi.Type == PbiType.Story)
         var linked = await Http.ReadFromJsonAsync<ProductBacklogItem>(response.Content);
         if (linked is null) return;
         Pbi.ProblemStatementId = linked.ProblemStatementId;
+        Pbi.ProblemProjectNumber = _sources?.FirstOrDefault(source =>
+            source.ProblemStatementId == linked.ProblemStatementId)?.ProjectNumber;
         Pbi.Version = linked.Version;
         Pbi.LastUpdated = linked.LastUpdated;
         await OnChanged.InvokeAsync(Pbi);

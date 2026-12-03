@@ -1,0 +1,158 @@
+@inherits PlanningComponentBase
+@inject ILogger<DependencySuggestions> Logger
+
+<section aria-label="Dependency suggestions">
+    <h2>Dependency suggestions</h2>
+    <p>Suggestions do not affect readiness until accepted. Accepting a change makes other suggestions from the old graph revision stale.</p>
+    <FluentButton role="button" Disabled="@_busy" OnClick="ScanAsync">Scan this sprint</FluentButton>
+    <label class="suggestion-mode">When accepting suggestions
+        <select @bind="_mode">
+            <option value="">Choose how to handle existing prerequisites</option>
+            <option value="add">Preserve existing prerequisites and add selected suggestions</option>
+            <option value="replace">Replace prerequisites for affected work with selected suggestions</option>
+        </select>
+    </label>
+    @if (_error.Length > 0) { <p role="alert">@_error</p> }
+    @if (_loading) { <p role="status">Loading suggestions…</p> }
+    else if (_runs.Length == 0) { <p>No suggestions yet. Scan this sprint to review existing work.</p> }
+    @foreach (var run in _runs)
+    {
+        <section @key="run.Id" aria-label="Suggestion run">
+            <h3>Suggestions — @run.State</h3>
+            @if (run.State == DependencySuggestionState.Failed)
+            {
+                <p role="alert">@(run.Error ?? "The suggestion run was interrupted. Retry to generate suggestions.")</p>
+            }
+            @if (run.State is DependencySuggestionState.Pending or DependencySuggestionState.Failed or DependencySuggestionState.Stale)
+            {
+                <FluentButton role="button" Disabled="@_busy" OnClick="@(() => RetryAsync(run.Id))">Regenerate</FluentButton>
+            }
+            @if (run.State == DependencySuggestionState.Ready && run.Suggestions.Length == 0)
+            {
+                <p>No dependencies were suggested.</p>
+            }
+            @foreach (var suggestion in run.Suggestions)
+            {
+                <div @key="suggestion.Id">
+                    @if (run.State == DependencySuggestionState.Ready && suggestion.Decision == DependencySuggestionDecision.Pending)
+                    {
+                        <label>
+                            <input type="checkbox" checked="@_selected.Contains(suggestion.Id)"
+                                   @onchange="args => Select(suggestion.Id, args.Value is true)" />
+                            @suggestion.PrerequisiteLabel → @suggestion.DependentLabel
+                        </label>
+                    }
+                    else
+                    {
+                        <span>@suggestion.PrerequisiteLabel → @suggestion.DependentLabel (@suggestion.Decision)</span>
+                    }
+                    <p>@suggestion.Reason</p>
+                </div>
+            }
+            @if (run.State == DependencySuggestionState.Ready && run.Suggestions.Any(item => item.Decision == DependencySuggestionDecision.Pending))
+            {
+                @if (_mode == "replace")
+                {
+                    <p>Replace selected affects: @Affected(run, false). Accept all affects: @Affected(run, true).</p>
+                }
+                <FluentButton role="button" Disabled="@(_busy || _mode.Length == 0)" OnClick="@(() => ReviewAsync(run, false, false))">Accept selected</FluentButton>
+                <FluentButton role="button" Disabled="@(_busy || _mode.Length == 0)" OnClick="@(() => ReviewAsync(run, true, false))">Accept all</FluentButton>
+                <FluentButton role="button" Disabled="@_busy" OnClick="@(() => ReviewAsync(run, false, true))">Reject selected</FluentButton>
+            }
+        </section>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public DependencyGraphDto Graph { get; set; } = default!;
+    [Parameter] public EventCallback OnChanged { get; set; }
+    protected override object PlanningIdentity => (Graph.ProjectId, Graph.SprintId);
+    private DependencySuggestionRunDto[] _runs = [];
+    private readonly HashSet<int> _selected = [];
+    private long _loadGeneration;
+    private bool _loading = true, _busy;
+    private string _mode = "", _error = "";
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        if (!Scope.IsCurrent || Graph.SprintId is not int sprint) return;
+        var generation = ++_loadGeneration;
+        var project = Graph.ProjectId;
+        var revision = Graph.Revision;
+        try
+        {
+            var runs = await Http.GetFromJsonAsync<DependencySuggestionRunDto[]>(
+                $"api/projects/{project}/sprints/{sprint}/dependency-suggestions", Scope.Cancellation) ?? [];
+            if (!Scope.IsCurrent || generation != _loadGeneration || project != Graph.ProjectId || revision != Graph.Revision) return;
+            _runs = runs;
+            _selected.IntersectWith(runs.SelectMany(run => run.Suggestions)
+                .Where(item => item.Decision == DependencySuggestionDecision.Pending).Select(item => item.Id));
+            _error = "";
+        }
+        catch (OperationCanceledException) when (!Scope.IsCurrent) { }
+        catch (HttpRequestException ex)
+        {
+            if (!Scope.IsCurrent || generation != _loadGeneration) return;
+            Logger.LogWarning(ex, "Unable to load dependency suggestions");
+            _error = "Unable to load dependency suggestions. Refresh and retry.";
+        }
+        finally { if (generation == _loadGeneration) _loading = false; }
+    }
+
+    private void Select(int id, bool selected)
+    {
+        if (selected) _selected.Add(id);
+        else _selected.Remove(id);
+    }
+
+    private string Affected(DependencySuggestionRunDto run, bool all)
+    {
+        var labels = run.Suggestions.Where(item => item.Decision == DependencySuggestionDecision.Pending
+                && (all || _selected.Contains(item.Id))).Select(item => item.DependentLabel).Distinct().ToArray();
+        return labels.Length == 0 ? "none" : string.Join(", ", labels);
+    }
+
+    private Task ScanAsync() => SendAsync(() => Http.PostAsync(
+        $"api/projects/{Graph.ProjectId}/sprints/{Graph.SprintId}/dependency-suggestions", null, Scope.Cancellation));
+
+    private Task RetryAsync(int id) => SendAsync(() => Http.PostAsync(
+        $"api/projects/{Graph.ProjectId}/dependency-suggestions/{id}/retry", null, Scope.Cancellation));
+
+    private Task ReviewAsync(DependencySuggestionRunDto run, bool all, bool reject)
+    {
+        var ids = run.Suggestions.Where(item => item.Decision == DependencySuggestionDecision.Pending
+            && (all || _selected.Contains(item.Id))).Select(item => item.Id).ToArray();
+        if (ids.Length == 0) { _error = "Select at least one suggestion."; return Task.CompletedTask; }
+        var request = new ReviewDependencySuggestionsRequest(run.Id, reject ? [] : ids, reject ? ids : [],
+            _mode == "replace", Graph.Revision);
+        return SendAsync(() => Http.PostAsJsonAsync($"api/projects/{Graph.ProjectId}/dependency-suggestions/review", request, Scope.Cancellation));
+    }
+
+    private async Task SendAsync(Func<Task<HttpResponseMessage>> send)
+    {
+        if (!Scope.IsCurrent || _busy) return;
+        _busy = true;
+        try
+        {
+            using var response = await send();
+            if (!Scope.IsCurrent) return;
+            if (!response.IsSuccessStatusCode) { _error = await Http.ReadAsStringAsync(response.Content); return; }
+            _selected.Clear();
+            _error = "";
+            await OnChanged.InvokeAsync();
+            if (Scope.IsCurrent) await LoadAsync();
+        }
+        catch (OperationCanceledException) when (!Scope.IsCurrent) { }
+        catch (HttpRequestException ex)
+        {
+            if (!Scope.IsCurrent) return;
+            Logger.LogWarning(ex, "Dependency suggestion action failed");
+            _error = "Unable to update dependency suggestions. Retry.";
+        }
+        finally { _busy = false; }
+    }
+
+    public override void Dispose() { _loadGeneration++; base.Dispose(); }
+}

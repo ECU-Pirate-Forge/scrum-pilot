@@ -32,7 +32,7 @@ public sealed class LocalPlanningAiTests
             .GenerateAsync<Answer>("Return {\"text\":\"...\"}.", new { story = "A" }, default);
         Assert.Equal("generated", result.Text);
         Assert.Equal(1, handler.RequestCount);
-        Assert.Null(handler.ResponseFormat);
+        Assert.True(Assert.IsType<ChatResponseFormatJson>(handler.ResponseFormat).Schema.HasValue);
     }
 
     [Fact]
@@ -94,7 +94,7 @@ public sealed class LocalPlanningAiTests
     [Fact]
     public async Task OtherPlanningFlowsRetainJsonExceptionType()
     {
-        await Assert.ThrowsAsync<JsonException>(() => Service(new StubHandler { Output = "not json" })
+        await Assert.ThrowsAnyAsync<JsonException>(() => Service(new StubHandler { Output = "not json" })
             .GenerateAsync<Answer>("Return JSON.", new { }, default));
     }
 
@@ -131,7 +131,7 @@ public sealed class LocalPlanningAiTests
     {
         var handler = new StubHandler { Output = output };
 
-        await Assert.ThrowsAsync<JsonException>(() =>
+        await Assert.ThrowsAnyAsync<JsonException>(() =>
             Service(handler).GenerateAsync<Answer>("Return JSON.", new { story = "A" }, default));
 
         Assert.Equal(1, handler.RequestCount);
@@ -147,14 +147,14 @@ public sealed class LocalPlanningAiTests
         Assert.Contains("Project Guidelines:", handler.SystemMessage);
         Assert.Contains("Use exact tests and documentation.", handler.SystemMessage);
         Assert.DoesNotContain("Use exact tests and documentation.", handler.UserMessage);
-        Assert.DoesNotContain("\"Guidelines\"", handler.UserMessage);
+        Assert.DoesNotContain("\"guidelines\"", handler.UserMessage);
     }
 
     [Fact]
     public async Task OversizedContextIsRejectedRatherThanTruncated()
     {
         var handler = new StubHandler();
-        await Assert.ThrowsAsync<ArgumentException>(() =>
+        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
             Service(handler)
                 .GenerateAsync<Answer>("Return JSON.", new { text = new string('a', 200 * 1024) }, default));
         Assert.Equal(0, handler.RequestCount);

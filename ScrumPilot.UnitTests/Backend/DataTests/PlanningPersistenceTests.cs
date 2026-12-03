@@ -24,7 +24,7 @@ public sealed class PlanningPersistenceTests
         var migrator = context.GetService<IMigrator>();
         await migrator.MigrateAsync();
         Assert.False(context.Database.HasPendingModelChanges());
-        Assert.Equal(2, (await context.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(context.Database.GetMigrations().Count(), (await context.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Empty(await context.Projects.ToListAsync());
         Assert.Empty(await context.Stories.ToListAsync());
         Assert.Empty(await context.ProjectGraphStates.ToListAsync());
@@ -35,9 +35,103 @@ public sealed class PlanningPersistenceTests
         Assert.Equal(0, await context.Database.SqlQueryRaw<int>(
             "SELECT COUNT(*) AS [Value] FROM sys.tables WHERE [name] = 'TaskSpecificationRevisions'").SingleAsync());
         await migrator.MigrateAsync();
-        Assert.Equal(2, (await context.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(context.Database.GetMigrations().Count(), (await context.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Empty(await context.TaskSpecificationRevisions.ToListAsync());
         await AssertConstraintsValidAsync(context);
+    }
+
+    [Fact]
+    public async Task WorkNumbers_BackfillByProjectAndKindAndContinueAfterDeletion()
+    {
+        await using var db = await TestDatabase.CreateAsync(migrate: false);
+        await using var context = db.Context();
+        var migrator = context.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261122222608_ExpandPbiDescriptionToMax");
+        await context.Database.ExecuteSqlRawAsync("""
+            SET IDENTITY_INSERT [Project] ON;
+            INSERT INTO [Project] ([ProjectId], [OrganizationId], [ProjectName])
+                VALUES (11, 1, 'First'), (12, 1, 'Second');
+            SET IDENTITY_INSERT [Project] OFF;
+            SET IDENTITY_INSERT [Stories] ON;
+            INSERT INTO [Stories] ([PbiId], [ProjectId], [Type], [Title], [Description], [Status],
+                [Priority], [StoryPoints], [Origin], [IsDraft], [IsFlagged], [DateCreated], [LastUpdated], [Version])
+            VALUES
+                (101, 11, 'Story', 'First story', '', 'ToDo', 'Medium', 0, 'WebUserCreated', 0, 0, '2026-01-01', '2026-01-01', 1),
+                (102, 11, 'Task', 'First task', '', 'ToDo', 'Medium', 0, 'WebUserCreated', 0, 0, '2026-01-01', '2026-01-01', 1),
+                (103, 11, 'Bug', 'First bug', '', 'ToDo', 'Medium', 0, 'WebUserCreated', 0, 0, '2026-01-01', '2026-01-01', 1),
+                (104, 12, 'Task', 'Other task', '', 'ToDo', 'Medium', 0, 'WebUserCreated', 0, 0, '2026-01-01', '2026-01-01', 1);
+            SET IDENTITY_INSERT [Stories] OFF;
+            INSERT INTO [ProblemStatements] ([ProjectId], [Title], [Text], [IsArchived], [Version], [CreatedAt])
+                VALUES (11, 'First', '', 0, 1, '2026-01-01'), (12, 'Other', '', 0, 1, '2026-01-01');
+            INSERT INTO [TenantMetadata] ([Id], [OrganizationId], [StorageKey])
+                VALUES (1, 1, '11111111111111111111111111111111');
+            """);
+        await migrator.MigrateAsync();
+        Assert.Equal(new[] { 1, 1, 2, 1 }, await context.Stories.OrderBy(item => item.PbiId)
+            .Select(item => item.ProjectNumber).ToArrayAsync());
+        Assert.Equal(new[] { 1, 1 }, await context.ProblemStatements.OrderBy(item => item.ProblemStatementId)
+            .Select(item => item.ProjectNumber).ToArrayAsync());
+        context.Stories.Remove((await context.Stories.FindAsync(102))!);
+        await context.SaveChangesAsync();
+        var task = new ProductBacklogItem { ProjectId = 11, Type = PbiType.Task, Title = "Next task" };
+        context.Stories.Add(task);
+        await context.SaveChangesAsync();
+        Assert.Equal(2, task.ProjectNumber);
+        await AssertConstraintsValidAsync(context);
+    }
+
+    [Fact]
+    public async Task WorkNumbers_ConcurrentCreationUsesDistinctProjectLocalSequences()
+    {
+        await using var db = await TestDatabase.CreateAsync();
+        await using var setup = db.Context();
+        var firstProject = new Project { OrganizationId = 1, ProjectName = "First" };
+        var secondProject = new Project { OrganizationId = 1, ProjectName = "Second" };
+        setup.Projects.AddRange(firstProject, secondProject);
+        await setup.SaveChangesAsync();
+        async Task<int> CreateAsync(int project, PbiType type)
+        {
+            await using var context = db.Context();
+            var item = new ProductBacklogItem { ProjectId = project, Type = type, Title = "New" };
+            context.Stories.Add(item);
+            await context.SaveChangesAsync();
+            return item.ProjectNumber;
+        }
+        var first = await Task.WhenAll(CreateAsync(firstProject.ProjectId, PbiType.Task),
+            CreateAsync(firstProject.ProjectId, PbiType.Task));
+        Assert.Equal(new[] { 1, 2 }, first.Order());
+        Assert.Equal(1, await CreateAsync(firstProject.ProjectId, PbiType.Story));
+        Assert.Equal(1, await CreateAsync(secondProject.ProjectId, PbiType.Task));
+        setup.ProblemStatements.Add(new() { ProjectId = firstProject.ProjectId, Title = "Problem", Text = "Text" });
+        setup.ProblemStatements.Add(new() { ProjectId = secondProject.ProjectId, Title = "Problem", Text = "Text" });
+        await setup.SaveChangesAsync();
+        Assert.All(await setup.ProblemStatements.ToListAsync(), problem => Assert.Equal(1, problem.ProjectNumber));
+    }
+
+    [Fact]
+    public async Task WorkNumbers_TypeChangesAllocateFromDestinationSequenceWithoutReusingNumbers()
+    {
+        await using var db = await TestDatabase.CreateAsync();
+        await using var context = db.Context();
+        var project = new Project { OrganizationId = 1, ProjectName = "Type changes" };
+        context.Projects.Add(project);
+        await context.SaveChangesAsync();
+        var story = new ProductBacklogItem { ProjectId = project.ProjectId, Type = PbiType.Story, Title = "Story" };
+        var task = new ProductBacklogItem { ProjectId = project.ProjectId, Type = PbiType.Task, Title = "Task" };
+        context.Stories.AddRange(story, task);
+        await context.SaveChangesAsync();
+        Assert.Equal(1, story.ProjectNumber);
+        Assert.Equal(1, task.ProjectNumber);
+        story.Type = PbiType.Task;
+        await context.SaveChangesAsync();
+        Assert.Equal(2, story.ProjectNumber);
+        task.Type = PbiType.Bug;
+        await context.SaveChangesAsync();
+        Assert.Equal(2, task.ProjectNumber);
+        var next = new ProductBacklogItem { ProjectId = project.ProjectId, Type = PbiType.Story, Title = "Next" };
+        context.Stories.Add(next);
+        await context.SaveChangesAsync();
+        Assert.Equal(3, next.ProjectNumber);
     }
 
     [Fact]
