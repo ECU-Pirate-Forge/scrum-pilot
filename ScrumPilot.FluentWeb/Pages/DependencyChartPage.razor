@@ -120,7 +120,6 @@
             if (_disposed || !Scope.IsCurrent || generation != _loadGeneration || sprintId != SprintId) return;
             Logger.LogError(ex, "Failed to load dependency chart for project {ProjectId} sprint {SprintId}", EffectiveProjectId, SprintId);
             _error = "Failed to load PBI data. Please go back and try again.";
-            Notifications.ShowError(_error);
         }
         finally
         {

@@ -128,7 +128,6 @@
         {
             Logger.LogError(ex, "Failed to load projects for organization {OrganizationId}", organizationId);
             _loadError = "Unable to load projects for the selected organization.";
-            Notifications.ShowError(_loadError);
         }
         finally
         {

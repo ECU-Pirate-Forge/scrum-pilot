@@ -7,7 +7,6 @@
 <section aria-label="Task specification">
     <h2>Task #@TaskNumber specification</h2>
     @if (_error.Length > 0) { <p role="alert">@_error</p> }
-    @if (_notice.Length > 0) { <p role="status">@_notice</p> }
     <p>Scope status: @(_status?.IsCurrent == true ? "Approved and current" : "Not implementation-approved")</p>
     @foreach (var reason in _status?.ReviewReasons ?? []) { <p>@reason</p> }
     <p>Revision @_revision. Edits create a new draft; only an Owner may approve exact file scope. Include test files and appropriate documentation changes.</p>
@@ -60,7 +59,7 @@
     private TaskSpecificationStatusDto? _status;
     private TaskSpecificationRevision[] _history = [];
     private int _loadedTask, _revision, _snapshotId, _prNumber;
-    private string _content = "", _files = "[]", _error = "", _notice = "", _checkResult = "";
+    private string _content = "", _files = "[]", _error = "", _checkResult = "";
     private string Url => $"api/projects/{ProjectId}/tasks/{TaskId}";
 
     protected override async Task OnParametersSetAsync()
@@ -91,23 +90,32 @@
         {
             var content = JsonSerializer.Deserialize<TaskSpecificationContent>(_content, EditorJson) ?? throw new JsonException();
             var files = JsonSerializer.Deserialize<TaskFileProposal[]>(_files, EditorJson) ?? throw new JsonException();
-            await SendAsync(() => Http.PostAsJsonAsync(Url + "/specifications", new SaveTaskSpecificationRequest(content, files, _snapshotId, _revision)));
+            await SendAsync(() => Http.PostAsJsonAsync(Url + "/specifications", new SaveTaskSpecificationRequest(content, files, _snapshotId, _revision)),
+                "Task specification saved as a new draft revision.");
         }
         catch (JsonException) { _error = "The specification or file operations contain invalid JSON."; }
     }
-    private Task ApproveAsync() => SendAsync(() => Http.PostAsJsonAsync(Url + "/specifications/approve", new ApproveTaskSpecificationRequest(_revision)));
-    private Task BindAsync() => SendAsync(() => Http.PostAsJsonAsync(Url + "/pull-requests", new BindTaskPullRequestRequest(_prNumber)));
-    private async Task SendAsync(Func<Task<HttpResponseMessage>> send)
+    private Task ApproveAsync() => SendAsync(() => Http.PostAsJsonAsync(Url + "/specifications/approve", new ApproveTaskSpecificationRequest(_revision)), "Task specification approved.");
+    private Task BindAsync() => SendAsync(() => Http.PostAsJsonAsync(Url + "/pull-requests", new BindTaskPullRequestRequest(_prNumber)), "Pull request bound and file scope validated.");
+
+    private async Task SendAsync(Func<Task<HttpResponseMessage>> send, string successMessage)
     {
         _error = "";
         try
         {
             using var response = await send();
-            if (!response.IsSuccessStatusCode) { _error = await Http.ReadAsStringAsync(response.Content); return; }
+            if (!Scope.IsCurrent) return;
+            if (!response.IsSuccessStatusCode)
+            {
+                var message = await Http.ReadAsStringAsync(response.Content);
+                if (Scope.IsCurrent) AppNotifications.ShowError(string.IsNullOrWhiteSpace(message) ? "Unable to update the task specification." : message);
+                return;
+            }
+            if (Scope.IsCurrent) AppNotifications.ShowSuccess(successMessage);
             await LoadAsync();
         }
         catch (OperationCanceledException) when (!Scope.IsCurrent) { }
-        catch (HttpRequestException ex) { if (!Scope.IsCurrent) return; Logger.LogWarning(ex, "Task specification mutation failed"); _error = "Unable to save/validate task scope."; }
+        catch (HttpRequestException ex) { if (!Scope.IsCurrent) return; Logger.LogWarning(ex, "Task specification mutation failed"); AppNotifications.ShowError("Unable to save/validate task scope."); }
     }
     private async Task ExportAsync()
     {
@@ -115,10 +123,11 @@
         {
             var markdown = await Http.GetStringAsync(Url + "/specifications/export");
             await JS.InvokeVoidAsync("mermaidHelper.downloadText", $"task-{TaskId}-specification.md", markdown);
+            if (Scope.IsCurrent) AppNotifications.ShowSuccess("Task specification exported.");
         }
         catch (OperationCanceledException) when (!Scope.IsCurrent) { }
         catch (Exception ex) when (ex is HttpRequestException or JSException)
-        { if (!Scope.IsCurrent) return; Logger.LogWarning(ex, "Task specification export failed"); _error = "Unable to export the task specification."; }
+        { if (!Scope.IsCurrent) return; Logger.LogWarning(ex, "Task specification export failed"); AppNotifications.ShowError("Unable to export the task specification."); }
     }
     private async Task ExportManifestAsync()
     {
@@ -126,37 +135,34 @@
         {
             var manifest = await Http.GetStringAsync(Url + "/specifications/manifest");
             await JS.InvokeVoidAsync("mermaidHelper.downloadText", $"task-{TaskId}-scope.json", manifest);
+            if (Scope.IsCurrent) AppNotifications.ShowSuccess("Task scope manifest exported.");
         }
         catch (OperationCanceledException) when (!Scope.IsCurrent) { }
         catch (Exception ex) when (ex is HttpRequestException or JSException)
-        { if (!Scope.IsCurrent) return; Logger.LogWarning(ex, "Task scope manifest export failed"); _error = "Unable to export the task scope manifest."; }
+        { if (!Scope.IsCurrent) return; Logger.LogWarning(ex, "Task scope manifest export failed"); AppNotifications.ShowError("Unable to export the task scope manifest."); }
     }
 
     private async Task CopyAsync(string text)
     {
         if (!Scope.IsCurrent) return;
-        _error = "";
-        _notice = "";
         try
         {
             var copied = await JS.InvokeAsync<bool>("mermaidHelper.copyText", text);
             if (!Scope.IsCurrent) return;
-            if (copied) _notice = "Copied to clipboard.";
-            else _error = "Could not copy to the clipboard.";
+            if (copied) AppNotifications.ShowSuccess("Copied to clipboard.");
+            else AppNotifications.ShowError("Could not copy to the clipboard.");
         }
         catch (JSException ex)
         {
             if (!Scope.IsCurrent) return;
             Logger.LogWarning(ex, "Task specification clipboard copy failed");
-            _error = "Could not copy to the clipboard.";
+            AppNotifications.ShowError("Could not copy to the clipboard.");
         }
     }
 
     private async Task CopyExportAsync(string exportType)
     {
         if (!Scope.IsCurrent) return;
-        _error = "";
-        _notice = "";
         try
         {
             var text = exportType == "manifest"
@@ -169,7 +175,7 @@
         {
             if (!Scope.IsCurrent) return;
             Logger.LogWarning(ex, "Task {ExportType} copy failed", exportType);
-            _error = $"Unable to copy the task {exportType}.";
+            AppNotifications.ShowError($"Unable to copy the task {exportType}.");
         }
     }
 }

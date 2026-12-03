@@ -102,14 +102,12 @@
         if (string.IsNullOrWhiteSpace(statement))
         {
             _errorMessage = "Please enter a problem statement.";
-            Notifications.ShowWarning(_errorMessage);
             return;
         }
 
         if (_problemStatements.Contains(statement, StringComparer.OrdinalIgnoreCase))
         {
             _errorMessage = "That problem statement has already been added.";
-            Notifications.ShowWarning(_errorMessage);
             return;
         }
 
@@ -141,7 +139,6 @@
         if (!file.Name.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
         {
             _errorMessage = "Please upload a .csv file.";
-            Notifications.ShowWarning(_errorMessage);
             return;
         }
 
@@ -155,7 +152,6 @@
             if (parsed.Count == 0)
             {
                 _errorMessage = "CSV did not contain any problem statements.";
-                Notifications.ShowWarning(_errorMessage);
                 return;
             }
 
@@ -172,8 +168,7 @@
 
             if (added == 0)
             {
-                _errorMessage = "All CSV problem statements were duplicates.";
-                Notifications.ShowWarning(_errorMessage);
+                Notifications.ShowWarning("All CSV problem statements were duplicates.");
             }
             else
             {
@@ -182,9 +177,9 @@
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException)
         {
+            if (!Scope.IsCurrent) return;
             Logger.LogWarning(ex, "Failed to read PBI CSV import");
-            _errorMessage = $"Failed to read CSV: {ex.Message}";
-            Notifications.ShowError(_errorMessage);
+            Notifications.ShowError($"Failed to read CSV: {ex.Message}");
         }
     }
 
@@ -206,13 +201,12 @@
     {
         if (Scope.ProjectId is not int projectId)
         {
-            Notifications.ShowWarning("Select a project before generating PBIs.");
+            _errorMessage = "Select a project before generating PBIs.";
             return;
         }
         if (_problemStatements.Count == 0)
         {
             _errorMessage = "Add at least one problem statement before generating PBIs.";
-            Notifications.ShowWarning(_errorMessage);
             return;
         }
 
@@ -224,11 +218,11 @@
             var json = JsonSerializer.Serialize(_problemStatements);
             using var content = new StringContent(json, Encoding.UTF8, "application/json");
             using var response = await Http.PostAsync($"api/pbi/generateAiPbis?projectId={projectId}", content, timeout.Token);
+            if (!Scope.IsCurrent) return;
             if (!response.IsSuccessStatusCode)
             {
                 var error = await Http.ReadAsStringAsync(response.Content, timeout.Token);
-                _errorMessage = $"Failed to generate PBIs: {error}";
-                Notifications.ShowError(_errorMessage);
+                Notifications.ShowError($"Failed to generate PBIs: {error}");
                 return;
             }
 
@@ -237,8 +231,7 @@
             Scope.ThrowIfStale();
             if (generated is null || generated.Count == 0)
             {
-                _errorMessage = "Generation completed but the response did not contain valid PBIs.";
-                Notifications.ShowError(_errorMessage);
+                Notifications.ShowError("Generation completed but the response did not contain valid PBIs.");
                 return;
             }
 
@@ -252,22 +245,19 @@
         {
             if (!Scope.IsCurrent) return;
             Logger.LogWarning(ex, "PBI generation timed out");
-            _errorMessage = "Request timed out. Please try again.";
-            Notifications.ShowError(_errorMessage);
+            Notifications.ShowError("Request timed out. Please try again.");
         }
         catch (JsonException ex)
         {
             if (!Scope.IsCurrent) return;
             Logger.LogWarning(ex, "Failed to parse generated PBI response");
-            _errorMessage = "Failed to parse response from server.";
-            Notifications.ShowError(_errorMessage);
+            Notifications.ShowError("Failed to parse response from server.");
         }
         catch (HttpRequestException ex)
         {
             if (!Scope.IsCurrent) return;
             Logger.LogWarning(ex, "Network error generating PBIs");
-            _errorMessage = $"Network error: {ex.Message}";
-            Notifications.ShowError(_errorMessage);
+            Notifications.ShowError($"Network error: {ex.Message}");
         }
         finally
         {

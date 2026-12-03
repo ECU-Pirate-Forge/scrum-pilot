@@ -1,6 +1,7 @@
 @implements IDisposable
 @inject HttpClient Http
 @inject IAppDialogService Dialogs
+@inject IAppNotificationService Notifications
 @inject IJSRuntime JS
 @inject ILogger<OrganizationMembers> Logger
 
@@ -203,9 +204,9 @@
                     if (IsCurrent(key, generation))
                     {
                         _email = string.Join(", ", emails.Skip(i));
+                        Notifications.ShowError(error);
                         if (response.StatusCode == HttpStatusCode.BadGateway)
                             await ReloadAsync(key);
-                        if (IsCurrent(key, _generation)) _error = error;
                     }
                     return;
                 }
@@ -214,16 +215,17 @@
             _email = string.Empty;
             _password = string.Empty;
             await ReloadAsync(key);
+            if (IsCurrent(key, _generation)) Notifications.ShowSuccess("Invitations sent.");
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Unable to send organization invitations for {OrganizationId}", key.OrganizationId);
-            if (IsCurrent(key, generation)) _error = "Unable to send invitation.";
+            if (IsCurrent(key, generation)) Notifications.ShowError("Unable to send invitation.");
         }
     }
 
     private Task ChangeRoleAsync(OrganizationMemberDto member, OrganizationRole role) =>
-        MutateAsync(id => Http.PutAsJsonAsync($"api/organizations/{id}/members/{Uri.EscapeDataString(member.UserId)}/role", new UpdateOrganizationMemberRoleRequest(role)), "Unable to change the member role.");
+        MutateAsync(id => Http.PutAsJsonAsync($"api/organizations/{id}/members/{Uri.EscapeDataString(member.UserId)}/role", new UpdateOrganizationMemberRoleRequest(role)), "Unable to change the member role.", "Member role updated.");
 
     private async Task RemoveAsync(OrganizationMemberDto member)
     {
@@ -231,11 +233,11 @@
         var generation = _generation;
         if (await Dialogs.ConfirmAsync("Remove member", $"Remove {member.UserId} from this organization?", "Remove", "Cancel", destructive: true)
             && IsCurrent(key, generation))
-            await MutateAsync(id => Http.DeleteAsync($"api/organizations/{id}/members/{Uri.EscapeDataString(member.UserId)}"), "Unable to remove the member.");
+            await MutateAsync(id => Http.DeleteAsync($"api/organizations/{id}/members/{Uri.EscapeDataString(member.UserId)}"), "Unable to remove the member.", "Member removed.");
     }
 
     private Task ResendAsync(OrganizationInvitationDto invitation) =>
-        MutateAsync(id => Http.PostAsync($"api/organizations/{id}/invitations/{invitation.OrganizationInvitationId}/resend", null), "Unable to resend the invitation.");
+        MutateAsync(id => Http.PostAsync($"api/organizations/{id}/invitations/{invitation.OrganizationInvitationId}/resend", null), "Unable to resend the invitation.", "Invitation resent.");
 
     private async Task CopyInviteLinkAsync(OrganizationInvitationDto invitation)
     {
@@ -258,7 +260,7 @@
             if (!response.IsSuccessStatusCode)
             {
                 var error = await ErrorAsync(response, "Unable to create the invitation link.");
-                if (IsCurrent(key, generation)) _error = error;
+                if (IsCurrent(key, generation)) Notifications.ShowError(error);
                 return;
             }
 
@@ -272,7 +274,7 @@
             try
             {
                 await JS.InvokeVoidAsync("navigator.clipboard.writeText", token, result.Url);
-                if (IsCurrent(key, generation)) _copyMessage = "Invitation link copied.";
+                if (IsCurrent(key, generation)) Notifications.ShowSuccess("Invitation link copied.");
             }
             catch (JSException)
             {
@@ -286,7 +288,7 @@
         {
             Logger.LogWarning("Unable to create an invitation link for organization {OrganizationId}: {ErrorType}.",
                 key.OrganizationId, ex.GetType().Name);
-            if (IsCurrent(key, generation)) _error = "Unable to create the invitation link. Refresh the invitation list before trying again.";
+            if (IsCurrent(key, generation)) Notifications.ShowError("Unable to create the invitation link. Refresh the invitation list before trying again.");
         }
         finally
         {
@@ -300,10 +302,10 @@
         var generation = _generation;
         if (await Dialogs.ConfirmAsync("Revoke invitation", $"Revoke the invitation for {invitation.Email}?", "Revoke", "Cancel", destructive: true)
             && IsCurrent(key, generation))
-            await MutateAsync(id => Http.DeleteAsync($"api/organizations/{id}/invitations/{invitation.OrganizationInvitationId}"), "Unable to revoke the invitation.");
+            await MutateAsync(id => Http.DeleteAsync($"api/organizations/{id}/invitations/{invitation.OrganizationInvitationId}"), "Unable to revoke the invitation.", "Invitation revoked.");
     }
 
-    private async Task MutateAsync(Func<int, Task<HttpResponseMessage>> action, string fallback, Action? onSuccess = null)
+    private async Task MutateAsync(Func<int, Task<HttpResponseMessage>> action, string fallback, string successMessage, Action? onSuccess = null)
     {
         var key = (OrganizationId, CanManage);
         var generation = _generation;
@@ -321,18 +323,20 @@
                 {
                     // Delivery can fail after the pending invitation was saved.
                     await ReloadAsync(key);
-                    generation++;
+                    if (IsCurrent(key, _generation)) Notifications.ShowWarning(error);
+                    return;
                 }
-                if (IsCurrent(key, generation)) _error = error;
+                if (IsCurrent(key, generation)) Notifications.ShowError(error);
                 return;
             }
             onSuccess?.Invoke();
             await ReloadAsync(key);
+            if (IsCurrent(key, _generation)) Notifications.ShowSuccess(successMessage);
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Organization member mutation failed for {OrganizationId}", key.OrganizationId);
-            if (IsCurrent(key, generation)) _error = fallback;
+            if (IsCurrent(key, generation)) Notifications.ShowError(fallback);
         }
     }
 

@@ -2,6 +2,7 @@
 @attribute [AllowAnonymous]
 @inject IAuthService AuthService
 @inject NavigationManager Navigation
+@inject IAppNotificationService Notifications
 @inject ILogger<Login> Logger
 @using System.ComponentModel.DataAnnotations
 
@@ -15,9 +16,9 @@
 
         <AppPageHeader Title="Sign in to ScrumPilot" Subtitle="Continue to your ScrumPilot workspace." />
 
-        @if (!string.IsNullOrWhiteSpace(_errorMessage))
+        @if (!string.IsNullOrWhiteSpace(_validationError))
         {
-            <FluentMessageBar Intent="MessageBarIntent.Error" Class="login-message">@_errorMessage</FluentMessageBar>
+            <FluentMessageBar Intent="MessageBarIntent.Error" Class="login-message">@_validationError</FluentMessageBar>
         }
 
         <EditForm Model="@_model" OnValidSubmit="HandleLoginAsync" OnInvalidSubmit="HandleInvalidSubmit">
@@ -58,7 +59,7 @@
     [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
 
     private readonly LoginForm _model = new();
-    private string _errorMessage = string.Empty;
+    private string _validationError = string.Empty;
     private bool _isLoading;
     private string? _returnUrl;
 
@@ -73,7 +74,7 @@
     private async Task HandleLoginAsync()
     {
         _isLoading = true;
-        _errorMessage = string.Empty;
+        _validationError = string.Empty;
 
         try
         {
@@ -90,12 +91,12 @@
                 return;
             }
 
-            _errorMessage = "Invalid username or password.";
+            Notifications.ShowError("Invalid username or password.");
         }
         catch (HttpRequestException ex)
         {
             Logger.LogWarning(ex, "Login request failed for {UserName}", _model.UserName);
-            _errorMessage = "Unable to sign in right now. Please try again.";
+            Notifications.ShowError("Unable to sign in right now. Please try again.");
         }
         finally
         {
@@ -103,7 +104,7 @@
         }
     }
 
-    private void HandleInvalidSubmit() => _errorMessage = "Enter a username and password.";
+    private void HandleInvalidSubmit() => _validationError = "Enter a username and password.";
 
     private string GetSafeReturnUrl(string? url)
     {

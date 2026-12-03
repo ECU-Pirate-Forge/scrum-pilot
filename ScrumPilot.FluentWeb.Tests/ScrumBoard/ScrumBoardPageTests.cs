@@ -5,6 +5,7 @@ using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 using ScrumPilot.FluentWeb.Components.DependencyChart;
 using ScrumPilot.FluentWeb.Components.Pbi;
 using ScrumPilot.FluentWeb.Components.ScrumBoard;
@@ -93,7 +94,8 @@ public class ScrumBoardPageTests : FluentFrontendTestBase
         cut.WaitForAssertion(() =>
         {
             Assert.Single(Http.RequestsTo(HttpMethod.Put, "api/Pbi"));
-            Assert.Contains("Could not save the status change", cut.Markup);
+            Assert.DoesNotContain("Could not save the status change", cut.Markup);
+            Notifications.Received(1).ShowError("Could not save the status change. The card was returned to its previous column.", "Move failed");
             Assert.Contains("Implement board", cut.FindComponents<BoardLane>().First(l => l.Instance.Lane.Status == PbiStatus.ToDo).Markup);
             Assert.DoesNotContain("Implement board", cut.FindComponents<BoardLane>().First(l => l.Instance.Lane.Status == PbiStatus.Done).Markup);
         });
@@ -266,7 +268,7 @@ public class DependencyChartPageTests : FluentFrontendTestBase
             var request = Assert.Single(Http.RequestsTo(HttpMethod.Put, "api/projects/42/dependencies"));
             var body = JsonSerializer.Deserialize<SetDependenciesRequest>(request.Body!, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
             Assert.Equal(7, body.ExpectedRevision);
-            Assert.Contains("Reload the changed graph", cut.Markup);
+            Notifications.Received(1).ShowError("Reload the changed graph.");
         });
     }
 

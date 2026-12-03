@@ -3,6 +3,7 @@
 @using System.Text
 @using ScrumPilot.Shared.Models
 @inherits PlanningComponentBase
+@inject IAppNotificationService Notifications
 @inject IJSRuntime JS
 @inject ILogger<ProjectGuidelinesPanel> Logger
 
@@ -12,10 +13,6 @@
     @if (!string.IsNullOrEmpty(_error))
     {
         <p role="alert">@_error</p>
-    }
-    @if (!string.IsNullOrEmpty(_notice))
-    {
-        <p role="status">@_notice</p>
     }
     @if (_loaded)
     {
@@ -60,7 +57,7 @@
     private readonly string _editorId = "guidelines-" + Guid.NewGuid().ToString("N");
     private ProjectGuidelinesRevision? _current;
     private List<ProjectGuidelinesRevision> _history = [];
-    private string _content = "", _error = "", _notice = "";
+    private string _content = "", _error = "";
     private int _loadedProject;
     private bool _busy, _loaded;
     private string Endpoint => $"api/projects/{ProjectId}/guidelines";
@@ -79,7 +76,6 @@
     {
         _busy = true;
         _error = "";
-        _notice = "";
         try
         {
             using var response = await Http.GetAsync(Endpoint);
@@ -107,7 +103,7 @@
             _content = template?.Content ?? "";
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
-        { if (Scope.IsCurrent) _error = "Could not load the canonical template."; }
+        { if (Scope.IsCurrent) Notifications.ShowError("Could not load the canonical template."); }
         catch (OperationCanceledException) when (!Scope.IsCurrent) { }
         finally { _busy = false; }
     }
@@ -120,35 +116,34 @@
             return;
         }
         await WriteAsync(() => Http.PutAsJsonAsync(Endpoint,
-            new SaveProjectGuidelinesRequest(_content, _current?.ProjectGuidelinesRevisionId)));
+            new SaveProjectGuidelinesRequest(_content, _current?.ProjectGuidelinesRevisionId)), "Guidelines saved as a new revision.");
     }
 
     private async Task CopyAsync(string text)
     {
         if (!Scope.IsCurrent) return;
         _error = "";
-        _notice = "";
         try
         {
             var copied = await JS.InvokeAsync<bool>("mermaidHelper.copyText", text);
             if (!Scope.IsCurrent) return;
-            if (copied) _notice = "Copied to clipboard.";
-            else _error = "Could not copy to the clipboard.";
+            if (copied) Notifications.ShowSuccess("Copied to clipboard.");
+            else Notifications.ShowError("Could not copy to the clipboard.");
         }
         catch (JSException ex)
         {
             if (Scope.IsCurrent)
             {
                 Logger.LogWarning(ex, "Clipboard copy failed");
-                _error = "Could not copy to the clipboard.";
+                Notifications.ShowError("Could not copy to the clipboard.");
             }
         }
     }
 
     private Task RestoreAsync(int id) => WriteAsync(() => Http.PostAsJsonAsync($"{Endpoint}/{id}/restore",
-        new RestoreProjectGuidelinesRequest(_current?.ProjectGuidelinesRevisionId)));
+        new RestoreProjectGuidelinesRequest(_current?.ProjectGuidelinesRevisionId)), "Guidelines restored as a new revision.");
 
-    private async Task WriteAsync(Func<Task<HttpResponseMessage>> send)
+    private async Task WriteAsync(Func<Task<HttpResponseMessage>> send, string successMessage)
     {
         if (!IsOwner || _busy) return;
         _busy = true;
@@ -156,19 +151,25 @@
         try
         {
             using var response = await send();
+            if (!Scope.IsCurrent) return;
             if (!response.IsSuccessStatusCode)
             {
-                _error = response.StatusCode == HttpStatusCode.Conflict
+                var message = response.StatusCode == HttpStatusCode.Conflict
                     ? "Guidelines changed. Copy your edits before reloading the saved revision."
                     : "Guidelines could not be saved. Check your owner access and content.";
+                if (response.StatusCode == HttpStatusCode.Conflict)
+                    _error = message;
+                else
+                    Notifications.ShowError(message);
                 return;
             }
             _current = await Http.ReadFromJsonAsync<ProjectGuidelinesRevision>(response.Content);
             _content = _current?.Content ?? _content;
             _history = await Http.GetFromJsonAsync<List<ProjectGuidelinesRevision>>(Endpoint + "/history") ?? [];
+            if (Scope.IsCurrent) Notifications.ShowSuccess(successMessage);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
-        { if (Scope.IsCurrent) _error = "Could not confirm the save. Copy your edits, then reload before retrying."; }
+        { if (Scope.IsCurrent) Notifications.ShowError("Could not confirm the save. Copy your edits, then reload before retrying."); }
         catch (OperationCanceledException) when (!Scope.IsCurrent) { }
         finally { _busy = false; }
     }
