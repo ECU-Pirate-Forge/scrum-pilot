@@ -220,12 +220,13 @@ public sealed class MountedShellTests : BunitContext
         Services.AddScoped<ProjectStateService>();
         JSInterop.Mode = JSRuntimeMode.Loose;
         using var cut = Render<NavMenu>();
-        Assert.Equal("", cut.FindComponents<FluentNavItem>().First().Instance.Href);
+        Assert.Equal("organizations/3/home", cut.FindComponents<FluentNavItem>().First().Instance.Href);
         foreach (var page in new[] { "backlog", "metrics", "planning-poker", "dependency-chart", "draft-stories", "project-management", "scrum-board", "pbigeneration" })
             Assert.Contains($"organizations/3/{page}", cut.FindComponents<FluentNavItem>().Select(item => item.Instance.Href));
 
         await cut.InvokeAsync(() => navigation.NavigateTo("organizations/2/backlog?projectId=1"));
 
+        Assert.Equal("organizations/2/home?projectId=1", cut.FindComponents<FluentNavItem>().First().Instance.Href);
         foreach (var page in new[] { "backlog", "metrics", "planning-poker" })
             Assert.Contains($"organizations/2/{page}?projectId=1", cut.FindComponents<FluentNavItem>().Select(item => item.Instance.Href));
     }

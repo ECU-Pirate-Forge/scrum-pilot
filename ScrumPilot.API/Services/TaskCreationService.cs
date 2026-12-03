@@ -373,6 +373,7 @@ public sealed class TaskCreationService(
         var graph = await db.ProjectGraphStates.Where(item => item.ProjectId == projectId)
             .Select(item => item.Revision).SingleAsync(ct);
         await transaction.CommitAsync(ct);
+        dependencies.NotifyCommitted();
         await notifier.NotifyAsync(projectId, graph, ct);
         return request.Tasks.Select(task => added[task.Key]).ToArray();
     }

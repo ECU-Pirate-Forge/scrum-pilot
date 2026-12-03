@@ -271,6 +271,7 @@ public sealed class TaskGenerationService(OrganizationContext db, LocalPlanningA
         if (DependencyGraphEvaluator.Evaluate(items, edges.Select(edge => new DependencyLink(edge.DependentPbiId, edge.PrerequisitePbiId))).HasCycle)
             throw new ArgumentException("The accepted task dependencies create an effective execution cycle.");
         await transaction.CommitAsync(ct);
+        dependencies.NotifyCommitted();
         var revision = await db.ProjectGraphStates.Where(state => state.ProjectId == projectId).Select(state => state.Revision).SingleAsync(ct);
         await notifier.NotifyAsync(projectId, revision, ct);
         return request.Tasks.Select(task => map[task.Key]).ToArray();

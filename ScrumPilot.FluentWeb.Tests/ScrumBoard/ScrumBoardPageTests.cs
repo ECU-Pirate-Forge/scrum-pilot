@@ -255,6 +255,7 @@ public class DependencyChartPageTests : FluentFrontendTestBase
             item, "Active", false, false, false, false, [], [])).ToArray(), [new(2, 1)], "", []);
         Http.On(HttpMethod.Put, "api/projects/42/dependencies", (_, _) =>
             new HttpResponseMessage(HttpStatusCode.Conflict) { Content = new StringContent("Reload the changed graph.") });
+        Http.On(HttpMethod.Get, "api/Pbi/getNonDraftPbis", (_, _) => MockHttpHandler.Json(SampleItems()));
         using var cut = Render<SprintDependencyView>(parameters => parameters.Add(component => component.Graph, graph));
         cut.FindAll("fluent-button").Last(button => button.TextContent.Trim() == "Dependencies").Click();
         await cut.InvokeAsync(() => cut.Render(parameters => parameters.Add(component => component.Graph,
@@ -283,12 +284,47 @@ public class DependencyChartPageTests : FluentFrontendTestBase
         cut.Find("select").Change("Ready");
         cut.WaitForAssertion(() =>
         {
-            var definition = (string)JSInterop.Invocations["mermaidHelper.render"].Last().Arguments[1]!;
+            var definition = (string)JSInterop.Invocations["mermaidHelper.registerNative"].Last().Arguments[1]!;
             Assert.Contains("Ready work", definition);
             Assert.Contains("Completed prerequisite", definition);
             Assert.DoesNotContain("Blocked work", definition);
+            Assert.Contains("Ready work", cut.Find("svg").TextContent);
+            Assert.Contains("Completed prerequisite", cut.Find("svg").TextContent);
+            Assert.DoesNotContain("Blocked work", cut.Find("svg").TextContent);
             Assert.DoesNotContain("Blocked work", cut.Find("tbody").TextContent);
         });
+    }
+
+    [Fact]
+    public void TaskGroupingLabelsBugParentsCorrectly()
+    {
+        var task = new ProductBacklogItem
+        { PbiId = 2, ProjectId = 42, Type = PbiType.Task, ProjectNumber = 1, ParentStoryId = 5, Title = "Repair" };
+        var graph = new DependencyGraphDto(42, 10, 1,
+            [new(task, "Ready", false, true, false, false, [], [], 3, null, PbiType.Bug)], [], "", []);
+        using var cut = Render<SprintDependencyView>(parameters => parameters.Add(component => component.Graph, graph));
+        Assert.Contains("Tasks for bug #3", cut.Find("svg").TextContent);
+        Assert.Contains("Bug #3", cut.Find("tbody").TextContent);
+        Assert.Contains("Tasks for bug #3", DependencyGraphMermaid.Write(graph.Nodes, graph.Edges, graph.Revision));
+    }
+
+    [Fact]
+    public void SvgDiagramShowsPrerequisiteDirectionAndUnresolvedItems()
+    {
+        var dependent = new ProductBacklogItem { PbiId = 2, ProjectId = 42, ProjectNumber = 22, Title = "Dependent <work>" };
+        var prerequisite = new ProductBacklogItem { PbiId = 1, ProjectId = 42, ProjectNumber = 11, Title = "Prerequisite" };
+        var graph = new DependencyGraphDto(42, 10, 1,
+            [new(dependent, "Blocked", false, false, false, false, [1, 3], []),
+             new(prerequisite, "Ready", false, true, false, false, [], [])],
+            [new(2, 1), new(2, 3)], "", []);
+
+        using var cut = Render<SprintDependencyView>(parameters => parameters.Add(component => component.Graph, graph));
+        var svg = cut.Find("svg");
+        Assert.NotNull(svg.QuerySelector("path[aria-label='Story #11 Prerequisite is a prerequisite of Story #22 Dependent <work>']"));
+        Assert.NotNull(svg.QuerySelector("path[aria-label='Unresolved prerequisite is a prerequisite of Story #22 Dependent <work>']"));
+        Assert.NotNull(svg.QuerySelector("g[aria-label='Unresolved prerequisite']"));
+        Assert.Contains("Dependent &lt;work&gt;", cut.Markup);
+        Assert.NotNull(svg.QuerySelector("g[role='button'][aria-label='Story #11 Prerequisite, Ready']"));
     }
 
     private static List<ProductBacklogItem> SampleItems() =>

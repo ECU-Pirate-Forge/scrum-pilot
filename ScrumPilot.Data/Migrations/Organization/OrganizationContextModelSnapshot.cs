@@ -22,6 +22,106 @@ namespace ScrumPilot.Data.Migrations.Organization
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("ScrumPilot.Data.Context.DependencySuggestion", b =>
+                {
+                    b.Property<int>("DependencySuggestionId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("DependencySuggestionId"));
+
+                    b.Property<string>("Decision")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<int>("DependencySuggestionRunId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("DependentPbiId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PrerequisitePbiId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.HasKey("DependencySuggestionId");
+
+                    b.HasAlternateKey("ProjectId", "DependencySuggestionId");
+
+                    b.HasIndex("ProjectId", "DependencySuggestionRunId");
+
+                    b.HasIndex("DependencySuggestionRunId", "DependentPbiId", "PrerequisitePbiId")
+                        .IsUnique();
+
+                    b.ToTable("DependencySuggestions");
+                });
+
+            modelBuilder.Entity("ScrumPilot.Data.Context.DependencySuggestionRun", b =>
+                {
+                    b.Property<int>("DependencySuggestionRunId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("DependencySuggestionRunId"));
+
+                    b.Property<string>("ActorId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<long>("GraphRevision")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("MembershipInstanceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("SourcePbiId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("SprintId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("StartedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("StorageKey")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.HasKey("DependencySuggestionRunId");
+
+                    b.HasIndex("ProjectId", "State");
+
+                    b.ToTable("DependencySuggestionRuns");
+                });
+
             modelBuilder.Entity("ScrumPilot.Data.Context.PlanningPurgeScope", b =>
                 {
                     b.Property<int>("ProjectId")
@@ -33,6 +133,25 @@ namespace ScrumPilot.Data.Migrations.Organization
                     b.HasKey("ProjectId");
 
                     b.ToTable("PlanningPurgeScopes", (string)null);
+                });
+
+            modelBuilder.Entity("ScrumPilot.Data.Context.ProjectWorkNumberCounter", b =>
+                {
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ProblemNumber")
+                        .HasColumnType("int");
+
+                    b.Property<int>("StoryNumber")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TaskNumber")
+                        .HasColumnType("int");
+
+                    b.HasKey("ProjectId");
+
+                    b.ToTable("ProjectWorkNumberCounter");
                 });
 
             modelBuilder.Entity("ScrumPilot.Data.Context.TenantMetadata", b =>
@@ -455,6 +574,9 @@ namespace ScrumPilot.Data.Migrations.Organization
                     b.Property<int>("ProjectId")
                         .HasColumnType("int");
 
+                    b.Property<int>("ProjectNumber")
+                        .HasColumnType("int");
+
                     b.Property<string>("Text")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -471,6 +593,9 @@ namespace ScrumPilot.Data.Migrations.Organization
                     b.HasKey("ProblemStatementId");
 
                     b.HasIndex("ProjectId", "IsArchived");
+
+                    b.HasIndex("ProjectId", "ProjectNumber")
+                        .IsUnique();
 
                     b.ToTable("ProblemStatements");
                 });
@@ -519,6 +644,11 @@ namespace ScrumPilot.Data.Migrations.Organization
                     b.Property<DateTime>("LastUpdated")
                         .HasColumnType("datetime2");
 
+                    b.Property<int>("NumberKind")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("int")
+                        .HasComputedColumnSql("CASE WHEN [Type] = 'Task' THEN 1 ELSE 0 END", true);
+
                     b.Property<string>("Origin")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -534,6 +664,9 @@ namespace ScrumPilot.Data.Migrations.Organization
                         .HasColumnType("int");
 
                     b.Property<int>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ProjectNumber")
                         .HasColumnType("int");
 
                     b.Property<int?>("SprintId")
@@ -574,6 +707,9 @@ namespace ScrumPilot.Data.Migrations.Organization
                     b.HasIndex("ProjectId", "ParentStoryId");
 
                     b.HasIndex("ProjectId", "ProblemStatementId");
+
+                    b.HasIndex("ProjectId", "NumberKind", "ProjectNumber")
+                        .IsUnique();
 
                     b.ToTable("Stories", null, t =>
                         {
@@ -1092,6 +1228,40 @@ namespace ScrumPilot.Data.Migrations.Organization
                     b.HasIndex("ProjectId");
 
                     b.ToTable("UserDashboardPreferences", (string)null);
+                });
+
+            modelBuilder.Entity("ScrumPilot.Data.Context.DependencySuggestion", b =>
+                {
+                    b.HasOne("ScrumPilot.Shared.Models.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ScrumPilot.Data.Context.DependencySuggestionRun", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId", "DependencySuggestionRunId")
+                        .HasPrincipalKey("ProjectId", "DependencySuggestionRunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ScrumPilot.Data.Context.DependencySuggestionRun", b =>
+                {
+                    b.HasOne("ScrumPilot.Shared.Models.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ScrumPilot.Data.Context.ProjectWorkNumberCounter", b =>
+                {
+                    b.HasOne("ScrumPilot.Shared.Models.Project", null)
+                        .WithOne()
+                        .HasForeignKey("ScrumPilot.Data.Context.ProjectWorkNumberCounter", "ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("ScrumPilot.Shared.Models.Comment", b =>

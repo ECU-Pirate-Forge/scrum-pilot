@@ -34,7 +34,7 @@
                 @foreach (var source in _sources)
                 {
                     <fieldset class="project-generation-source" disabled="@_busy" @key="source.ProblemStatementId">
-                        <legend>Problem #@source.ProblemStatementId @(source.IsArchived ? "(archived)" : "")</legend>
+                        <legend>Problem #@source.ProjectNumber @(source.IsArchived ? "(archived)" : "")</legend>
                         @if (!source.IsArchived)
                         {
                             <label class="project-generation-select">
@@ -87,7 +87,7 @@
                 {
                     <article class="project-generation-run">
                         <div>
-                            <strong>Problem #@run.ProblemStatementId</strong>
+                            <strong>Problem #@(_sources.FirstOrDefault(source => source.ProblemStatementId == run.ProblemStatementId)?.ProjectNumber.ToString() ?? "?")</strong>
                             <span>Run #@run.GenerationRunId · @run.State</span>
                             @if (run.ErrorCode is not null)
                             {

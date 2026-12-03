@@ -12,8 +12,34 @@ namespace ScrumPilot.Data.Repositories
 
         private async Task HydrateUsers(IEnumerable<ProductBacklogItem> items, CancellationToken ct)
         {
-            if (Directory is null) return;
             var list = items.ToList();
+            var projectIds = list.Select(item => item.ProjectId).Distinct().ToArray();
+            var dependencyIds = list.Where(item => item.DependsOnPbiId.HasValue)
+                .Select(item => item.DependsOnPbiId!.Value).Distinct().ToArray();
+            var problems = list.Where(item => item.ProblemStatementId.HasValue)
+                .Select(item => item.ProblemStatementId!.Value).Distinct().ToArray();
+            var dependencies = await _context.Stories.AsNoTracking().Where(item =>
+                projectIds.Contains(item.ProjectId) && dependencyIds.Contains(item.PbiId))
+                .Select(item => new { item.ProjectId, item.PbiId, item.ProjectNumber, item.Type })
+                .ToDictionaryAsync(item => (item.ProjectId, item.PbiId), ct);
+            var problemNumbers = await _context.ProblemStatements.AsNoTracking().Where(item =>
+                projectIds.Contains(item.ProjectId) && problems.Contains(item.ProblemStatementId))
+                .Select(item => new { item.ProjectId, item.ProblemStatementId, item.ProjectNumber })
+                .ToDictionaryAsync(item => (item.ProjectId, item.ProblemStatementId), ct);
+            foreach (var item in list)
+            {
+                if (item.DependsOnPbiId is int dependencyId
+                    && dependencies.TryGetValue((item.ProjectId, dependencyId), out var dependency))
+                {
+                    item.DependsOnProjectNumber = dependency.ProjectNumber;
+                    item.DependsOnType = dependency.Type;
+                }
+                else { item.DependsOnProjectNumber = null; item.DependsOnType = null; }
+                item.ProblemProjectNumber = item.ProblemStatementId is int problemId
+                    && problemNumbers.TryGetValue((item.ProjectId, problemId), out var problem)
+                    ? problem.ProjectNumber : null;
+            }
+            if (Directory is null) return;
             var ids = list.Where(x => x.AssignedToUserId != null).Select(x => x.AssignedToUserId!).Distinct().ToArray();
             var names = await Directory.Users.AsNoTracking().Where(u => ids.Contains(u.Id))
                 .ToDictionaryAsync(u => u.Id, u => u.UserName, ct);

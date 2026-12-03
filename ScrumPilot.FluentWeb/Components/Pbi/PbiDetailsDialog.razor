@@ -14,7 +14,7 @@
         <section class="pbi-dialog" role="dialog" aria-modal="true" aria-labelledby="pbi-details-title" @onclick:stopPropagation="true">
             <header class="pbi-dialog__header">
                 <div>
-                    <p class="sp-small sp-muted">@(Pbi.Type == PbiType.Task ? "Task" : "PBI") #@(Pbi.PbiId == 0 ? "new" : Pbi.PbiId)</p>
+                    <p class="sp-small sp-muted">@(Pbi.Type == PbiType.Task ? "Task" : "PBI") #@(Pbi.PbiId == 0 ? "new" : Pbi.ProjectNumber)</p>
                     <h2 id="pbi-details-title">@(Pbi.PbiId == 0 ? "Create PBI" : Pbi.Type == PbiType.Task ? "Edit task" : "PBI details")</h2>
                 </div>
                 <FluentButton Appearance="ButtonAppearance.Transparent" IconOnly="true" Title="Close" OnClick="CancelAsync">
@@ -431,6 +431,7 @@
     private static ProductBacklogItem Clone(ProductBacklogItem source) => new()
     {
         PbiId = source.PbiId,
+        ProjectNumber = source.ProjectNumber,
         ProjectId = source.ProjectId,
         Type = source.Type,
         EpicId = source.EpicId,
@@ -447,8 +448,11 @@
         AssignedToUserName = source.AssignedToUserName,
         IssueLink = source.IssueLink,
         DependsOnPbiId = source.DependsOnPbiId,
+        DependsOnProjectNumber = source.DependsOnProjectNumber,
+        DependsOnType = source.DependsOnType,
         ParentStoryId = source.ParentStoryId,
         ProblemStatementId = source.ProblemStatementId,
+        ProblemProjectNumber = source.ProblemProjectNumber,
         GenerationRunId = source.GenerationRunId,
         GenerationCandidateKey = source.GenerationCandidateKey,
         Version = source.Version,
@@ -460,6 +464,7 @@
     private static void Copy(ProductBacklogItem source, ProductBacklogItem target)
     {
         target.PbiId = source.PbiId;
+        target.ProjectNumber = source.ProjectNumber;
         target.ProjectId = source.ProjectId;
         target.Type = source.Type;
         target.EpicId = source.EpicId;
@@ -476,8 +481,11 @@
         target.AssignedToUserName = source.AssignedToUserName;
         target.IssueLink = source.IssueLink;
         target.DependsOnPbiId = source.DependsOnPbiId;
+        target.DependsOnProjectNumber = source.DependsOnProjectNumber;
+        target.DependsOnType = source.DependsOnType;
         target.ParentStoryId = source.ParentStoryId;
         target.ProblemStatementId = source.ProblemStatementId;
+        target.ProblemProjectNumber = source.ProblemProjectNumber;
         target.GenerationRunId = source.GenerationRunId;
         target.GenerationCandidateKey = source.GenerationCandidateKey;
         target.Version = source.Version;

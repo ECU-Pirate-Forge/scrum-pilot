@@ -45,10 +45,10 @@ else
             <div><dt>Sprint</dt><dd>@(PbiModel.SprintId?.ToString() ?? "Unassigned")</dd></div>
             <div><dt>Epic</dt><dd>@(PbiModel.EpicId?.ToString() ?? "Unassigned")</dd></div>
             <div><dt>Assignee</dt><dd>@(string.IsNullOrWhiteSpace(PbiModel.AssignedToUserId) ? "Unassigned" : PbiModel.AssignedToUserId)</dd></div>
-            <div><dt>Depends on</dt><dd>@(PbiModel.DependsOnPbiId?.ToString() ?? "None")</dd></div>
+            <div><dt>Depends on</dt><dd>@(PbiModel.DependsOnPbiId is null ? "None" : PbiModel.DependsOnProjectNumber is int number ? $"{PbiModel.DependsOnType} #{number}" : "Unavailable")</dd></div>
             @if (PbiModel.ProblemStatementId.HasValue)
             {
-                <div><dt>Problem statement</dt><dd>#@PbiModel.ProblemStatementId</dd></div>
+                <div><dt>Problem statement</dt><dd>@(PbiModel.ProblemProjectNumber is int problemNumber ? $"#{problemNumber}" : "Linked")</dd></div>
                 <div><dt>Generation run</dt><dd>@(PbiModel.GenerationRunId?.ToString() ?? "Manually linked; no generation snapshot")</dd></div>
             }
         </dl>

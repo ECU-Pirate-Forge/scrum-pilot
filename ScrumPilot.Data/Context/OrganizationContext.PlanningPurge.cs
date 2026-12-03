@@ -79,6 +79,8 @@ public sealed partial class OrganizationContext
             .SetProperty(item => item.ProblemStatementId, (int?)null)
             .SetProperty(item => item.GenerationRunId, (int?)null), ct);
         await PullRequestScopeChecks.Where(item => item.ProjectId == projectId).ExecuteDeleteAsync(ct);
+        await DependencySuggestions.Where(item => item.ProjectId == projectId).ExecuteDeleteAsync(ct);
+        await DependencySuggestionRuns.Where(item => item.ProjectId == projectId).ExecuteDeleteAsync(ct);
         await PlanningArtifactReviews.Where(item => item.ProjectId == projectId).ExecuteDeleteAsync(ct);
         await TaskPullRequestBindings.Where(item => item.ProjectId == projectId).ExecuteDeleteAsync(ct);
         await NonTaskPullRequestExceptions.Where(item => item.ProjectId == projectId).ExecuteDeleteAsync(ct);
@@ -114,6 +116,7 @@ public sealed partial class OrganizationContext
             else if (entry.Entity is ProjectGuidelinesRevision or ProblemStatement or GenerationRun or GenerationInput
                      or ProjectRepository or RepositorySnapshot or TaskSpecificationRevision or TaskAllowedFile
                      or PbiDependency or DependencyReview or DependencyReviewEvent or ProjectGraphState
+                     or DependencySuggestion or DependencySuggestionRun
                      or TaskPullRequestBinding or PullRequestScopeCheck or NonTaskPullRequestException or PlanningArtifactReview)
                 entry.State = EntityState.Detached;
         }

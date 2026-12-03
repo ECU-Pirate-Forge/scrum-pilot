@@ -228,6 +228,8 @@ public sealed class PlanningTenancyTests : FluentFrontendTestBase
     [Fact]
     public async Task Graph_callbacks_reject_unknown_render_tokens_and_retired_tenants()
     {
+        Http.OnGetJson("api/organizations/2/projects/17/sprints/4/dependency-suggestions",
+            Array.Empty<DependencySuggestionRunDto>());
         using var client = Http.CreateClient();
         using var scope = new WorkScope(client, 2, 17);
         var pbi = new ProductBacklogItem { PbiId = 5, ProjectId = 17, Title = "Current tenant task", Type = PbiType.Task };
@@ -236,12 +238,14 @@ public sealed class PlanningTenancyTests : FluentFrontendTestBase
         using var cut = Render<SprintDependencyView>(p => p.Add(x => x.CapturedWork, scope).Add(x => x.Graph, graph));
         Assert.DoesNotContain("Unapproved / legacy scope", cut.Markup);
         Assert.DoesNotContain("approved file scope", cut.Markup);
+        Assert.All(cut.FindAll("[aria-label='Graph viewport and export'] fluent-button"),
+            button => Assert.Equal("button", button.GetAttribute("role")));
         await cut.InvokeAsync(() => cut.Instance.OpenNodeAsync(5, 999));
         Assert.False(cut.FindComponent<PbiDetailsDialog>().Instance.Open);
         scope.Dispose();
         await cut.InvokeAsync(() => cut.Instance.OpenNodeAsync(5, 0));
         Assert.False(cut.FindComponent<PbiDetailsDialog>().Instance.Open);
-        Assert.Empty(Http.Requests);
+        Assert.DoesNotContain(Http.Requests, request => request.Method != HttpMethod.Get);
     }
 
     [Fact]
@@ -249,7 +253,15 @@ public sealed class PlanningTenancyTests : FluentFrontendTestBase
     {
         using var client = Http.CreateClient();
         using var scope = new WorkScope(client, 2, 17);
+        Http.OnGetJson("api/organizations/2/projects/17/sprints/4/dependency-suggestions",
+            Array.Empty<DependencySuggestionRunDto>());
         Http.OnStatus(HttpMethod.Put, "api/organizations/2/projects/17/dependencies", HttpStatusCode.OK);
+        Http.On(HttpMethod.Get, "api/organizations/2/Pbi/getNonDraftPbis", (_, _) =>
+            MockHttpHandler.Json(new[]
+            {
+                new ProductBacklogItem { PbiId = 6, ProjectId = 17, ProjectNumber = 1, Title = "One", Type = PbiType.Task },
+                new ProductBacklogItem { PbiId = 8, ProjectId = 17, ProjectNumber = 2, Title = "Two", Type = PbiType.Task }
+            }));
         var graph = new DependencyGraphDto(17, 4, 9,
             [new(new ProductBacklogItem { PbiId = 5, ProjectId = 17, Title = "Task", Type = PbiType.Task },
                 "Ready", false, true, false, false, [], [])], [], "", []);
@@ -257,15 +269,73 @@ public sealed class PlanningTenancyTests : FluentFrontendTestBase
         using var cut = Render<SprintDependencyView>(p => p.Add(x => x.CapturedWork, scope).Add(x => x.Graph, graph)
             .Add(x => x.OnChanged, () => changed++));
         cut.FindAll("fluent-button").Single(x => x.TextContent.Trim() == "Dependencies").Click();
-        cut.Find("section[aria-label='Edit dependencies'] input").Change("6, 8");
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll("section[aria-label='Edit dependencies'] input").Count));
+        for (var index = 0; index < 2; index++)
+            cut.FindAll("section[aria-label='Edit dependencies'] input")[index].Change(true);
         await cut.FindAll("fluent-button").Single(x => x.TextContent.Trim() == "Save dependencies").ClickAsync(new());
-        var request = Assert.Single(Http.Requests);
+        var request = Assert.Single(Http.Requests, request => request.Method == HttpMethod.Put);
         Assert.Equal("api/organizations/2/projects/17/dependencies", request.Path);
         var payload = JsonSerializer.Deserialize<SetDependenciesRequest>(request.Body!, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
         Assert.Equal(5, payload.DependentId);
         Assert.Equal(9, payload.ExpectedRevision);
         Assert.Equal([6, 8], payload.PrerequisiteIds);
         Assert.Equal(1, changed);
+    }
+
+    [Fact]
+    public async Task Suggestion_review_requires_a_mode_and_names_replacement_scope()
+    {
+        var candidates = new[]
+        {
+            new DependencySuggestionDto(4, 5, "Task #1: Dependent", 6, "Task #2: First",
+                "First prerequisite", DependencySuggestionDecision.Pending),
+            new DependencySuggestionDto(7, 8, "Task #3: Other", 6, "Task #2: First",
+                "Another prerequisite", DependencySuggestionDecision.Pending)
+        };
+        Http.OnGetJson("api/organizations/2/projects/17/sprints/4/dependency-suggestions",
+            new[] { new DependencySuggestionRunDto(2, 4, null, 9, DependencySuggestionState.Ready, null, candidates) });
+        Http.OnStatus(HttpMethod.Post, "api/organizations/2/projects/17/dependency-suggestions/review", HttpStatusCode.NoContent);
+        using var scope = new WorkScope(Http.CreateClient(), 2, 17);
+        var graph = new DependencyGraphDto(17, 4, 9, [], [], "", []);
+        using var cut = Render<DependencySuggestions>(p => p.Add(x => x.CapturedWork, scope).Add(x => x.Graph, graph));
+        cut.WaitForAssertion(() => Assert.Contains("First prerequisite", cut.Markup));
+        Assert.All(cut.FindAll("fluent-button"), button => Assert.Equal("button", button.GetAttribute("role")));
+        Assert.True(cut.FindAll("fluent-button").Single(x => x.TextContent.Trim() == "Accept selected").HasAttribute("disabled"));
+        cut.Find("select").Change("replace");
+        cut.Find("input[type=checkbox]").Change(true);
+        Assert.Contains("Replace selected affects: Task #1: Dependent", cut.Markup);
+        Assert.Contains("Accept all affects: Task #1: Dependent, Task #3: Other", cut.Markup);
+        await cut.FindAll("fluent-button").Single(x => x.TextContent.Trim() == "Accept selected").ClickAsync(new());
+        var request = Assert.Single(Http.Requests, item => item.Method == HttpMethod.Post);
+        var payload = JsonSerializer.Deserialize<ReviewDependencySuggestionsRequest>(request.Body!,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.Equal(2, payload.RunId);
+        Assert.Equal([4], payload.AcceptIds);
+        Assert.Empty(payload.RejectIds);
+        Assert.True(payload.ReplaceExisting);
+        Assert.Equal(9, payload.ExpectedRevision);
+    }
+
+    [Fact]
+    public async Task SuggestionsCanBeRejectedWithoutChoosingAReplacementMode()
+    {
+        var candidate = new DependencySuggestionDto(4, 5, "Task #1: Dependent", 6, "Task #2: First",
+            "First prerequisite", DependencySuggestionDecision.Pending);
+        Http.OnGetJson("api/organizations/2/projects/17/sprints/4/dependency-suggestions",
+            new[] { new DependencySuggestionRunDto(2, 4, null, 9, DependencySuggestionState.Ready, null, [candidate]) });
+        Http.OnStatus(HttpMethod.Post, "api/organizations/2/projects/17/dependency-suggestions/review", HttpStatusCode.NoContent);
+        using var scope = new WorkScope(Http.CreateClient(), 2, 17);
+        var graph = new DependencyGraphDto(17, 4, 9, [], [], "", []);
+        using var cut = Render<DependencySuggestions>(p => p.Add(x => x.CapturedWork, scope).Add(x => x.Graph, graph));
+        cut.WaitForAssertion(() => Assert.Contains("First prerequisite", cut.Markup));
+        cut.Find("input[type=checkbox]").Change(true);
+        await cut.FindAll("fluent-button").Single(x => x.TextContent.Trim() == "Reject selected").ClickAsync(new());
+        var request = Assert.Single(Http.Requests, item => item.Method == HttpMethod.Post);
+        var payload = JsonSerializer.Deserialize<ReviewDependencySuggestionsRequest>(request.Body!,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.Empty(payload.AcceptIds);
+        Assert.Equal([4], payload.RejectIds);
+        Assert.False(payload.ReplaceExisting);
     }
 
     [Fact]
