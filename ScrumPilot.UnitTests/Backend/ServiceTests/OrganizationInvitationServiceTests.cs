@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Microsoft.AspNetCore.WebUtilities;
 using ScrumPilot.UnitTests.Backend.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -72,13 +73,20 @@ public sealed class OrganizationInvitationServiceTests : IAsyncDisposable
         Assert.Equal(_clock.GetUtcNow().UtcDateTime, stored.LastSentAt);
         Assert.Null(stored.DeliveryError);
         Assert.Equal(stored.OrganizationInvitationId, result.OrganizationInvitationId);
+        Assert.Equal(_organizationId, result.DefaultOrganizationId);
     }
 
     [Fact]
     public async Task ShareLink_ReplacesEmailLinkWithoutSendingAndCanOnlyBeAcceptedByInvitee()
     {
         await SeedAsync();
-        var original = await _service.InviteAsync(_organizationId, new("member@example.com", OrganizationRole.Member));
+        var original = await _service.InviteAsync(
+            _organizationId,
+            new(
+                "member@example.com",
+                OrganizationRole.Member,
+                _organizationId,
+                44));
         var originalToken = Assert.IsType<string>(_sender.Token);
         _currentUser.UserId.Returns("member");
         await Assert.ThrowsAsync<OrganizationForbiddenException>(() =>
@@ -89,7 +97,10 @@ public sealed class OrganizationInvitationServiceTests : IAsyncDisposable
         var link = new Uri(result.Url);
         Assert.Equal("https://app.example.test/fluentweb/accept-invitation", link.GetLeftPart(UriPartial.Path));
         Assert.StartsWith("?token=", link.Query);
-        var token = link.Query["?token=".Length..];
+        var query = QueryHelpers.ParseQuery(link.Query);
+        Assert.Equal(_organizationId.ToString(), query["defaultOrganizationId"]);
+        Assert.Equal("44", query["defaultProjectId"]);
+        var token = query["token"].ToString();
         Assert.NotEqual(originalToken, token);
         Assert.Equal(originalToken, _sender.Token);
         Assert.Null(result.Invitation.LastSentAt);
@@ -101,7 +112,13 @@ public sealed class OrganizationInvitationServiceTests : IAsyncDisposable
         await Assert.ThrowsAsync<OrganizationForbiddenException>(() => _service.AcceptAsync(new(token)));
         _currentUser.UserId.Returns("member");
         await Assert.ThrowsAsync<OrganizationNotFoundException>(() => _service.AcceptAsync(new(originalToken)));
-        Assert.Equal(_organizationId, (await _service.AcceptAsync(new(token))).OrganizationId);
+        var accepted = await _service.AcceptAsync(new(token));
+        Assert.Equal(_organizationId, accepted.OrganizationId);
+        Assert.Equal(_organizationId, accepted.DefaultOrganizationId);
+        Assert.Equal(44, accepted.DefaultProjectId);
+        var member = await _context.Users.SingleAsync(user => user.Id == "member");
+        Assert.Equal(_organizationId, member.DefaultOrganizationId);
+        Assert.Equal(44, member.DefaultProjectId);
     }
 
     private static IConfiguration LinkConfiguration() => new ConfigurationBuilder()

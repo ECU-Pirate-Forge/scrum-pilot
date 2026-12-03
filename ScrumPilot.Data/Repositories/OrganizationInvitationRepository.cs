@@ -222,56 +222,57 @@ public sealed class OrganizationInvitationRepository(
                 {
                     OrganizationId = invitation.OrganizationId,
                     UserId = userId,
-                MembershipInstanceId = membershipInstanceId,
+                    MembershipInstanceId = membershipInstanceId,
                     Role = invitation.Role,
                     JoinedAt = utcNow
                 });
 
                 if (tenantStorage is not null && invitation.DefaultProjectId.HasValue)
                 {
-                try
-                {
-                    using var tenant = tenantStorage.Open(organization);
-                    var projectExists = await tenant.Projects.AnyAsync(
-                        project => project.ProjectId == invitation.DefaultProjectId
-                                   && project.OrganizationId == invitation.OrganizationId,
-                        cancellationToken);
-                    if (!projectExists)
+                    try
+                    {
+                        using var tenant = tenantStorage.Open(organization);
+                        var projectExists = await tenant.Projects.AnyAsync(
+                            project => project.ProjectId == invitation.DefaultProjectId
+                                       && project.OrganizationId == invitation.OrganizationId,
+                            cancellationToken);
+                        if (!projectExists)
+                        {
+                            return InvitationAcceptanceResult.Invalid;
+                        }
+                        if (invitation.Role == OrganizationRole.Member)
+                        {
+                            tenant.ProjectMemberships.Add(new ProjectMembership
+                            {
+                                ProjectId = invitation.DefaultProjectId.Value,
+                                UserId = userId,
+                                MembershipInstanceId = membershipInstanceId,
+                                GrantedAt = utcNow,
+                                GrantedByUserId = invitation.InvitedByUserId
+                            });
+                            await tenant.SaveChangesAsync(cancellationToken);
+                        }
+                    }
+                    catch (TenantUnavailableException)
                     {
                         return InvitationAcceptanceResult.Invalid;
                     }
-                    if (invitation.Role == OrganizationRole.Member)
-                    {
-                        tenant.ProjectMemberships.Add(new ProjectMembership
-                        {
-                            ProjectId = invitation.DefaultProjectId.Value,
-                            UserId = userId,
-                            MembershipInstanceId = membershipInstanceId,
-                            GrantedAt = utcNow,
-                            GrantedByUserId = invitation.InvitedByUserId
-                        });
-                        await tenant.SaveChangesAsync(cancellationToken);
-                    }
-                }
-                catch (TenantUnavailableException)
-                {
-                    return InvitationAcceptanceResult.Invalid;
-                }
                 }
 
                 var user = await context.Users.SingleAsync(
-                candidate => candidate.Id == userId,
-                cancellationToken);
+                    candidate => candidate.Id == userId,
+                    cancellationToken);
                 user.DefaultOrganizationId = invitation.DefaultOrganizationId
-                ?? invitation.OrganizationId;
+                    ?? invitation.OrganizationId;
                 user.DefaultProjectId = invitation.DefaultProjectId;
                 invitation.Status = OrganizationInvitationStatus.Accepted;
                 invitation.AcceptedAt = utcNow;
                 await context.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
                 return InvitationAcceptanceResult.Succeeded(
-                invitation.OrganizationId,
-                invitation.DefaultProjectId);
+                    invitation.OrganizationId,
+                    invitation.DefaultProjectId,
+                    user.DefaultOrganizationId);
             }
         }
         catch (Exception exception) when (

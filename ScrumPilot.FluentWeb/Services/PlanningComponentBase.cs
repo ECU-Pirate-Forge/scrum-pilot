@@ -5,6 +5,7 @@ namespace ScrumPilot.FluentWeb.Services;
 /// <summary>A keyed planning editor also ends its work lifetime when removed from the page.</summary>
 public abstract class PlanningComponentBase : ComponentBase, IDisposable, IHandleEvent
 {
+    [Inject] protected IAppNotificationService AppNotifications { get; set; } = default!;
     [Parameter] public int OrganizationId { get; set; }
     [CascadingParameter] public WorkScope? Work { get; set; }
     [Parameter] public WorkScope? CapturedWork { get; set; }

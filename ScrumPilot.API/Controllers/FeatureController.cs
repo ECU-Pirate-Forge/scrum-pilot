@@ -9,5 +9,9 @@ namespace ScrumPilot.API.Controllers;
 public sealed class FeatureController(IOptions<FeatureOptions> options) : ControllerBase
 {
     [HttpGet]
-    public IActionResult Get() => Ok(new { GitHubIntegrationEnabled = options.Value.GitHubIntegration });
+    public IActionResult Get() => Ok(new
+    {
+        GitHubIntegrationEnabled = options.Value.GitHubIntegration,
+        DependencySuggestionsEnabled = options.Value.DependencySuggestions
+    });
 }

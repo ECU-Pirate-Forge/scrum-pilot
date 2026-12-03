@@ -22,7 +22,6 @@
 else
 {
     @if (_error.Length > 0) { <p role="alert">@_error</p> }
-    @if (_notice.Length > 0) { <p role="status">@_notice</p> }
     @* <FluentButton OnClick="LoadAsync">Refresh work</FluentButton> *@
     <section class="task-planning-workspace" aria-label="Create tasks from existing work">
         <div class="sp-panel task-planning-source-column">
@@ -34,11 +33,11 @@ else
                 </div>
             </div>
             <label>Source story or bug
-                        <select value="@_sourcePbiId" @onchange="OnSourcePbiChanged">
+                <select value="@_sourcePbiId" @onchange="OnSourcePbiChanged" disabled="@_busy">
                     <option value="0">Select a committed story or bug</option>
                     @foreach (var source in EligibleSources)
                     {
-                        <option value="@source.PbiId">#@source.PbiId @source.Type: @source.Title</option>
+                        <option value="@source.PbiId">#@source.ProjectNumber @source.Type: @source.Title</option>
                     }
                 </select>
             </label>
@@ -58,7 +57,7 @@ else
                                 <input type="checkbox"
                                        checked="@_manualPrerequisiteIds.Contains(task.PbiId)"
                                        @onchange="args => ToggleManualPrerequisite(task.PbiId, args)" />
-                                #@task.PbiId @task.Title
+                                #@task.ProjectNumber @task.Title
                             </label>
                         }
                     </fieldset>
@@ -98,8 +97,10 @@ else
                         <textarea rows="16" @bind="proposal.Json" spellcheck="false" aria-label="@($"Proposal {proposal.Key}")"></textarea>
                         <FluentButton OnClick="@(() => CopyAsync(proposal.Json))">Copy @proposal.Key</FluentButton>
                     }
-                    <label><input type="checkbox" @bind="_asDraft" /> Save accepted work as drafts</label>
-                    <FluentButton OnClick="AcceptCreatedTasksAsync" Disabled="_busy">Save selected task proposals</FluentButton>
+                    <div class="task-proposal-actions">
+                        <FluentButton OnClick="@(() => AcceptCreatedTasksAsync(true))" Disabled="@(_busy || !_creationProposals.Any(proposal => proposal.Selected))">Save selected task proposals as drafts</FluentButton>
+                        <FluentButton Appearance="ButtonAppearance.Primary" OnClick="@(() => AcceptCreatedTasksAsync(false))" Disabled="@(_busy || !_creationProposals.Any(proposal => proposal.Selected))">Approve selected tasks</FluentButton>
+                    </div>
                 }
             </section>
             <section aria-label="Tasks associated with selected work item">
@@ -107,13 +108,13 @@ else
                 @foreach (var task in ChildTasks(sourcePbi.PbiId))
                 {
                     <details>
-                        <summary>#@task.PbiId @task.Title (@(task.IsDraft ? "Draft" : task.Status.ToString()))</summary>
+                        <summary>#@task.ProjectNumber @task.Title (@(task.IsDraft ? "Draft" : task.Status.ToString()))</summary>
                         @if (task.Origin == PbiOrigin.AiGenerated)
                         {
                             <label>Copyable implementation spec
                                 <textarea rows="16" readonly>@task.Description</textarea>
                             </label>
-                            <FluentButton OnClick="@(() => CopyAsync(task.Description))">Copy task @task.PbiId</FluentButton>
+                            <FluentButton OnClick="@(() => CopyAsync(task.Description))">Copy task @task.ProjectNumber</FluentButton>
                         }
                         else
                         {
@@ -138,18 +139,18 @@ else
                 <select @bind="_taskId">
                     <option value="0">Select a task</option>
                     @foreach (var task in _items.Where(item => item.Type == PbiType.Task))
-                    { <option value="@task.PbiId">#@task.PbiId @task.Title</option> }
+                    { <option value="@task.PbiId">#@task.ProjectNumber @task.Title</option> }
                 </select>
             </label>
             @if (_taskId > 0)
-            { <TaskSpecificationEditor @key="(Scope.OrganizationId, ProjectId.Value, _taskId)" CapturedWork="Scope" ProjectId="ProjectId.Value" TaskId="_taskId" IsOwner="IsOwner" Snapshots="_snapshots" /> }
+            { <TaskSpecificationEditor @key="(Scope.OrganizationId, ProjectId.Value, _taskId)" CapturedWork="Scope" ProjectId="ProjectId.Value" TaskId="_taskId" TaskNumber="@(_items.FirstOrDefault(task => task.PbiId == _taskId)?.ProjectNumber)" IsOwner="IsOwner" Snapshots="_snapshots" /> }
         </section>
         <section class="sp-panel" aria-label="Legacy repository-backed task generation">
             <h2>Generate tasks with repository context</h2>
             @foreach (var story in _items.Where(item => item.Type == PbiType.Story && !item.IsDraft))
             {
                 <label><input type="checkbox" checked="@_selectedStories.Contains(story.PbiId)" @onchange="args => Select(story.PbiId, args.Value is true)" />
-                    #@story.PbiId @story.Title
+                    #@story.ProjectNumber @story.Title
                 </label>
             }
             <label>Branch for a new immutable snapshot <input @bind="_branch" /></label>
@@ -167,14 +168,17 @@ else
             @if (_githubPreview is not null)
             {
                 <h3>Review repository-bound task proposals</h3>
+                <p>Approving tasks adds them to work; repository file scope still requires separate Owner approval.</p>
                 @foreach (var proposal in _githubProposals)
                 {
                     <label><input type="checkbox" @bind="proposal.Selected" /> Accept @proposal.Key</label>
                     <textarea rows="20" @bind="proposal.Json" spellcheck="false" aria-label="@($"Proposal {proposal.Key}")"></textarea>
                     <FluentButton OnClick="@(() => CopyAsync(proposal.Json))">Copy @proposal.Key</FluentButton>
                 }
-                <label><input type="checkbox" @bind="_asDraft" /> Save as draft work</label>
-                <FluentButton OnClick="AcceptAsync" Disabled="_busy">Save selected repository-bound task proposals</FluentButton>
+                <div class="task-proposal-actions">
+                    <FluentButton OnClick="@(() => AcceptAsync(true))" Disabled="@(_busy || !_githubProposals.Any(proposal => proposal.Selected))">Save selected repository-bound task proposals as drafts</FluentButton>
+                    <FluentButton Appearance="ButtonAppearance.Primary" OnClick="@(() => AcceptAsync(false))" Disabled="@(_busy || !_githubProposals.Any(proposal => proposal.Selected))">Approve selected repository-bound tasks</FluentButton>
+                </div>
             }
         </section>
         </div>
@@ -201,8 +205,8 @@ else
     private readonly List<TaskCreationProposalEditor> _creationProposals = [];
     private TaskGenerationPreviewDto? _githubPreview;
     private TaskCreationPreviewDto? _creationPreview;
-    private string _branch = "main", _sourcePaths = "", _error = "", _notice = "";
-    private bool _busy, _asDraft = true, _githubEnabled;
+    private string _branch = "main", _sourcePaths = "", _error = "";
+    private bool _busy, _githubEnabled;
     private long _loadGeneration;
     private IEnumerable<ProductBacklogItem> EligibleSources => _items.Where(item =>
         (item.Type is PbiType.Story or PbiType.Bug) && !item.IsDraft && item.Status != PbiStatus.Done);
@@ -247,7 +251,6 @@ else
                 if (SelectedPbiId.HasValue && EligibleSources.Any(item => item.PbiId == SelectedPbiId.Value))
                 {
                     _sourcePbiId = SelectedPbiId.Value;
-                    PreselectManualPrerequisite(_sourcePbiId);
                 }
                 else if (!EligibleSources.Any(item => item.PbiId == _sourcePbiId))
                     _sourcePbiId = 0;
@@ -276,19 +279,13 @@ else
 
     private void OnSourcePbiChanged(ChangeEventArgs args)
     {
-        if (int.TryParse(args.Value?.ToString(), out var pbiId))
+        if (int.TryParse(args.Value?.ToString(), out var pbiId) && pbiId != _sourcePbiId)
         {
             _sourcePbiId = pbiId;
-            PreselectManualPrerequisite(pbiId);
+            _manualPrerequisiteIds = [];
+            _creationPreview = null;
+            _creationProposals.Clear();
         }
-    }
-
-    private void PreselectManualPrerequisite(int parentPbiId)
-    {
-        var tasks = ChildTasks(parentPbiId).ToArray();
-        _manualPrerequisiteIds = tasks.Length == 0
-            ? []
-            : [tasks[^1].PbiId];
     }
 
     private void ToggleManualPrerequisite(int taskId, ChangeEventArgs args)
@@ -313,11 +310,12 @@ else
                 _manualTitle,
                 _manualDescription,
                 _manualPrerequisiteIds));
-        if (!response.IsSuccessStatusCode) { _error = await Http.ReadAsStringAsync(response.Content); return; }
+        if (!response.IsSuccessStatusCode) { await NotifyResponseErrorAsync(response, "Unable to create the task."); return; }
         _manualTitle = "";
         _manualDescription = "";
-        PreselectManualPrerequisite(_sourcePbiId);
+        _manualPrerequisiteIds = [];
         await LoadAsync();
+        if (Scope.IsCurrent) AppNotifications.ShowSuccess("Draft task created.");
     });
 
     private async Task GenerateTasksAsync(bool replaceGeneratedTasks) => await ExecuteAsync(async () =>
@@ -325,48 +323,53 @@ else
         using var response = await Http.PostAsJsonAsync(
             $"api/projects/{ProjectId}/task-creation/preview",
             new GenerateTaskCreationPreviewRequest([_sourcePbiId], Guid.NewGuid().ToString("N"), replaceGeneratedTasks));
-        if (!response.IsSuccessStatusCode) { _error = await Http.ReadAsStringAsync(response.Content); return; }
+        if (!response.IsSuccessStatusCode) { await NotifyResponseErrorAsync(response, "Unable to generate task proposals."); return; }
         _creationPreview = await Http.ReadFromJsonAsync<TaskCreationPreviewDto>(response.Content);
+        _manualPrerequisiteIds = [];
         _creationProposals.Clear();
         foreach (var task in _creationPreview?.Tasks ?? [])
             _creationProposals.Add(new(task.Key, JsonSerializer.Serialize(task, EditorJson)));
+        if (Scope.IsCurrent) AppNotifications.ShowSuccess("Task preview generated.");
     });
 
-    private async Task AcceptCreatedTasksAsync() => await ExecuteAsync(async () =>
+    private async Task AcceptCreatedTasksAsync(bool asDraft) => await ExecuteAsync(async () =>
     {
-        if (_creationPreview is null) return;
+        if (_creationPreview is null || !_creationProposals.Any(proposal => proposal.Selected)) return;
         var tasks = _creationProposals.Where(proposal => proposal.Selected)
             .Select(proposal => JsonSerializer.Deserialize<TaskCreationProposalDto>(proposal.Json, EditorJson)
                 ?? throw new JsonException()).ToArray();
         using var response = await Http.PostAsJsonAsync(
             $"api/projects/{ProjectId}/task-creation/accept",
-            new AcceptTaskCreationProposalsRequest(_creationPreview.GenerationRunId, tasks, _asDraft));
-        if (!response.IsSuccessStatusCode) { _error = await Http.ReadAsStringAsync(response.Content); return; }
+            new AcceptTaskCreationProposalsRequest(_creationPreview.GenerationRunId, tasks, asDraft));
+        if (!response.IsSuccessStatusCode) { await NotifyResponseErrorAsync(response, "Unable to save task proposals."); return; }
         _creationPreview = null;
         _creationProposals.Clear();
-        _asDraft = true;
+        _manualPrerequisiteIds = [];
         await LoadAsync();
+        if (Scope.IsCurrent) AppNotifications.ShowSuccess("Selected task proposals saved.");
     });
 
     private async Task DeleteTaskAsync(ProductBacklogItem task) => await ExecuteAsync(async () =>
     {
         if (!await JS.InvokeAsync<bool>("confirm",
-                $"Permanently remove task #{task.PbiId} and its task-owned planning records?"))
+                $"Permanently remove task #{task.ProjectNumber} and its task-owned planning records?"))
             return;
         using var response = await Http.DeleteAsync(
             $"api/projects/{ProjectId}/task-creation/{task.PbiId}");
-        if (!response.IsSuccessStatusCode) { _error = await Http.ReadAsStringAsync(response.Content); return; }
+        if (!response.IsSuccessStatusCode) { await NotifyResponseErrorAsync(response, "Unable to remove the task."); return; }
         await LoadAsync();
+        if (Scope.IsCurrent) AppNotifications.ShowSuccess("Task removed.");
     });
 
     private async Task CreateSnapshotAsync() => await ExecuteAsync(async () =>
     {
         var project = ProjectId;
         using var response = await Http.PostAsJsonAsync($"api/projects/{project}/repository/snapshots", new CreateRepositorySnapshotRequest(_branch));
-        if (!response.IsSuccessStatusCode) { _error = await Http.ReadAsStringAsync(response.Content); return; }
+        if (!response.IsSuccessStatusCode) { await NotifyResponseErrorAsync(response, "Unable to create a repository snapshot."); return; }
         var snapshot = await Http.ReadFromJsonAsync<RepositorySnapshot>(response.Content);
         await LoadAsync();
         _snapshotId = snapshot?.RepositorySnapshotId ?? 0;
+        if (Scope.IsCurrent) AppNotifications.ShowSuccess("Repository branch snapshot verified.");
     });
 
     private async Task GenerateAsync() => await ExecuteAsync(async () =>
@@ -375,44 +378,45 @@ else
         using var response = await Http.PostAsJsonAsync($"api/projects/{project}/task-generation/preview",
             new GenerateTaskPreviewRequest(_selectedStories.Order().ToArray(), _snapshotId,
                 _sourcePaths.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), Guid.NewGuid().ToString("N")));
-        if (!response.IsSuccessStatusCode) { _error = await Http.ReadAsStringAsync(response.Content); return; }
+        if (!response.IsSuccessStatusCode) { await NotifyResponseErrorAsync(response, "Unable to generate repository-bound task proposals."); return; }
         _githubPreview = await Http.ReadFromJsonAsync<TaskGenerationPreviewDto>(response.Content);
         _githubProposals.Clear();
         foreach (var task in _githubPreview?.Tasks ?? [])
             _githubProposals.Add(new(task.Key, JsonSerializer.Serialize(task, EditorJson)));
+        if (Scope.IsCurrent) AppNotifications.ShowSuccess("Repository-bound task preview generated.");
     });
 
-    private async Task AcceptAsync() => await ExecuteAsync(async () =>
+    private async Task AcceptAsync(bool asDraft) => await ExecuteAsync(async () =>
     {
-        if (_githubPreview is null) return;
+        if (_githubPreview is null || !_githubProposals.Any(proposal => proposal.Selected)) return;
         var project = ProjectId;
         var tasks = _githubProposals.Where(proposal => proposal.Selected)
             .Select(proposal => JsonSerializer.Deserialize<TaskProposalDto>(proposal.Json, EditorJson)
                 ?? throw new JsonException()).ToArray();
         using var response = await Http.PostAsJsonAsync($"api/projects/{project}/task-generation/accept",
-            new AcceptTaskProposalsRequest(_githubPreview.GenerationRunId, tasks, _asDraft));
-        if (!response.IsSuccessStatusCode) { _error = await Http.ReadAsStringAsync(response.Content); return; }
+            new AcceptTaskProposalsRequest(_githubPreview.GenerationRunId, tasks, asDraft));
+        if (!response.IsSuccessStatusCode) { await NotifyResponseErrorAsync(response, "Unable to save repository-bound task proposals."); return; }
         _githubPreview = null;
         _githubProposals.Clear();
         await LoadAsync();
+        if (Scope.IsCurrent) AppNotifications.ShowSuccess("Selected repository-bound task proposals saved.");
     });
     private async Task CopyAsync(string text)
     {
         if (!Scope.IsCurrent) return;
         _error = "";
-        _notice = "";
         try
         {
             var copied = await JS.InvokeAsync<bool>("mermaidHelper.copyText", text);
             if (!Scope.IsCurrent) return;
-            if (copied) _notice = "Copied to clipboard.";
-            else _error = "Could not copy to the clipboard.";
+            if (copied) AppNotifications.ShowSuccess("Copied to clipboard.");
+            else AppNotifications.ShowError("Could not copy to the clipboard.");
         }
         catch (JSException ex)
         {
             if (!Scope.IsCurrent) return;
             Logger.LogWarning(ex, "Task proposal clipboard copy failed");
-            _error = "Could not copy to the clipboard.";
+            AppNotifications.ShowError("Could not copy to the clipboard.");
         }
     }
     private async Task ExecuteAsync(Func<Task> action)
@@ -426,24 +430,33 @@ else
         {
             if (!Scope.IsCurrent) return;
             Logger.LogWarning(ex, "Task planning operation failed");
-            _error = ex is JsonException ? "A proposal contains invalid JSON."
-                : "Planning failed or timed out. Check configuration and retry.";
+            if (ex is JsonException)
+                _error = "A proposal contains invalid JSON.";
+            else
+                AppNotifications.ShowError("Planning failed or timed out. Check configuration and retry.");
         }
         finally { _busy = false; }
+    }
+
+    private async Task NotifyResponseErrorAsync(HttpResponseMessage response, string fallback)
+    {
+        var message = await Http.ReadAsStringAsync(response.Content);
+        if (Scope.IsCurrent)
+            AppNotifications.ShowError(string.IsNullOrWhiteSpace(message) ? fallback : message);
     }
 
     private sealed class ProposalEditor(string key, string json)
     {
         public string Key { get; } = key;
         public string Json { get; set; } = json;
-        public bool Selected { get; set; } = true;
+        public bool Selected { get; set; }
     }
 
     private sealed class TaskCreationProposalEditor(string key, string json)
     {
         public string Key { get; } = key;
         public string Json { get; set; } = json;
-        public bool Selected { get; set; } = true;
+        public bool Selected { get; set; }
     }
 
     private sealed record FeatureSettings(bool GitHubIntegrationEnabled);

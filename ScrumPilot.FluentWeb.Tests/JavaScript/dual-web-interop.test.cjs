@@ -90,6 +90,30 @@ function bootstrapBase(site, pathname) {
     return { html, head, staticHref, href: base.href };
 }
 
+test('Fluent native SVG viewport and export use the current graph owner', () => {
+    const fixture = mermaidFixture('ScrumPilot.FluentWeb');
+    const attributes = new Map([['viewBox', '0 0 400 200']]);
+    fixture.container.graph = {
+        raw: '<svg/>',
+        getAttribute: name => attributes.get(name),
+        setAttribute: (name, value) => attributes.set(name, value),
+        cloneNode() { return this; },
+        querySelectorAll() { return []; }
+    };
+    const first = fixture.helper.registerNative('graph', 'first', '0 0 400 200');
+    fixture.helper.viewport('graph', 'in', first);
+    assert.notEqual(attributes.get('viewBox'), '0 0 400 200');
+    const second = fixture.helper.registerNative('graph', 'second', '0 0 400 200');
+    fixture.helper.viewport('graph', 'reset', first);
+    assert.notEqual(attributes.get('viewBox'), '0 0 400 200');
+    fixture.helper.viewport('graph', 'reset', second);
+    assert.equal(attributes.get('viewBox'), '0 0 400 200');
+    fixture.helper.download('graph', 'svg', first);
+    assert.deepEqual(fixture.downloads, []);
+    fixture.helper.download('graph', 'svg', second);
+    assert.deepEqual(fixture.downloads, ['sprint-dependencies.svg']);
+});
+
 test('Fluent shell: narrow tenant pickers have compact labels without hiding header actions', () => {
     const root = path.resolve(__dirname, '..', '..', 'ScrumPilot.FluentWeb');
     const shell = fs.readFileSync(path.join(root, 'Layout/MainLayout.razor'), 'utf8');

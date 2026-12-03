@@ -12,6 +12,15 @@ namespace ScrumPilot.UnitTests.Backend.DataTests;
 public sealed class PlanningSqlModelTests
 {
     [Fact]
+    public void MigrationSnapshotsMatchBothCurrentModels()
+    {
+        using var tenant = new OrganizationContextFactory().CreateDbContext([]);
+        using var control = new ControlPlaneContextFactory().CreateDbContext([]);
+        Assert.False(tenant.Database.HasPendingModelChanges());
+        Assert.False(control.Database.HasPendingModelChanges());
+    }
+
+    [Fact]
     public void PlanningIsTenantOnly_AndIdentityAndJournalAreControlOnly()
     {
         using var tenant = new OrganizationContextFactory().CreateDbContext([]);

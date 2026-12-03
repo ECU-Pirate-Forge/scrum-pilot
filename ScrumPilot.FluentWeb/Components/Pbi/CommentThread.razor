@@ -64,11 +64,10 @@
         </div>
     }
 
-    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    @if (!string.IsNullOrWhiteSpace(_loadErrorMessage))
     {
-        <FluentMessageBar Intent="MessageBarIntent.Error">@_errorMessage</FluentMessageBar>
+        <FluentMessageBar Intent="MessageBarIntent.Error">@_loadErrorMessage</FluentMessageBar>
     }
-    <p class="sr-only" aria-live="polite">@_statusMessage</p>
 
     <div class="comment-input">
         <label class="pbi-field">
@@ -85,8 +84,7 @@
     private List<Comment> _comments = [];
     private bool _loading = true;
     private bool _submitting;
-    private string _errorMessage = string.Empty;
-    private string _statusMessage = string.Empty;
+    private string _loadErrorMessage = string.Empty;
     private string _newCommentBody = string.Empty;
     private string? _currentUserId;
     private string? _currentUserName;
@@ -110,15 +108,19 @@
     private async Task LoadCommentsAsync()
     {
         _loading = true;
-        _errorMessage = string.Empty;
+        _loadErrorMessage = string.Empty;
         try
         {
-            _comments = await Http.GetFromJsonAsync<List<Comment>>($"api/comments/pbi/{PbiId}") ?? [];
+            var comments = await Http.GetFromJsonAsync<List<Comment>>($"api/comments/pbi/{PbiId}") ?? [];
+            if (!Scope.IsCurrent) return;
+            _comments = comments;
         }
+        catch (OperationCanceledException) when (!Scope.IsCurrent) { }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
+            if (!Scope.IsCurrent) return;
             Logger.LogWarning(ex, "Failed to load comments for PBI {PbiId}", PbiId);
-            _errorMessage = "Failed to load comments.";
+            _loadErrorMessage = "Failed to load comments.";
             _comments = [];
         }
         finally
@@ -147,7 +149,6 @@
         }
 
         _submitting = true;
-        _errorMessage = string.Empty;
         try
         {
             var comment = new Comment
@@ -158,20 +159,21 @@
                 CreatedDate = DateTime.UtcNow
             };
             var response = await Http.PostAsJsonAsync("api/comments", comment);
+            if (!Scope.IsCurrent) return;
             if (!response.IsSuccessStatusCode)
             {
-                _errorMessage = "Failed to post comment.";
+                AppNotifications.ShowError("Failed to post comment.");
                 return;
             }
 
             _newCommentBody = string.Empty;
-            _statusMessage = "Comment posted.";
+            AppNotifications.ShowSuccess("Comment posted.");
             await LoadCommentsAsync();
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             Logger.LogWarning(ex, "Failed to post comment for PBI {PbiId}", PbiId);
-            _errorMessage = "Failed to connect to server.";
+            AppNotifications.ShowError("Failed to connect to server.");
         }
         finally
         {
@@ -183,7 +185,6 @@
     {
         _editingCommentId = comment.CommentId;
         _editBody = comment.Body;
-        _errorMessage = string.Empty;
     }
 
     private void CancelEdit()
@@ -205,7 +206,6 @@
             return;
         }
 
-        _errorMessage = string.Empty;
         try
         {
             var updated = new Comment
@@ -217,21 +217,22 @@
                 CreatedDate = existing.CreatedDate
             };
             var response = await Http.PutAsJsonAsync($"api/comments/{id}", updated);
+            if (!Scope.IsCurrent) return;
             if (!response.IsSuccessStatusCode)
             {
-                _errorMessage = "Failed to save changes.";
+                AppNotifications.ShowError("Failed to save changes.");
                 return;
             }
 
             _editingCommentId = null;
             _editBody = string.Empty;
-            _statusMessage = "Comment updated.";
+            AppNotifications.ShowSuccess("Comment updated.");
             await LoadCommentsAsync();
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             Logger.LogWarning(ex, "Failed to update comment {CommentId}", id);
-            _errorMessage = "Failed to connect to server.";
+            AppNotifications.ShowError("Failed to connect to server.");
         }
     }
 
@@ -244,24 +245,24 @@
             return;
         }
 
-        _errorMessage = string.Empty;
         try
         {
             var response = await Http.DeleteAsync($"api/comments/{id}");
+            if (!Scope.IsCurrent) return;
             if (!response.IsSuccessStatusCode)
             {
-                _errorMessage = "Failed to delete comment.";
+                AppNotifications.ShowError("Failed to delete comment.");
                 return;
             }
 
             _deleteCommentId = null;
-            _statusMessage = "Comment deleted.";
+            AppNotifications.ShowSuccess("Comment deleted.");
             await LoadCommentsAsync();
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             Logger.LogWarning(ex, "Failed to delete comment {CommentId}", id);
-            _errorMessage = "Failed to connect to server.";
+            AppNotifications.ShowError("Failed to connect to server.");
         }
     }
 }

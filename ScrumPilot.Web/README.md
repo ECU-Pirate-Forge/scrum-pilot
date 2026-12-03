@@ -1,8 +1,8 @@
 # ScrumPilot.Web
 
-Supported MudBlazor Blazor WebAssembly client. Keep it supported until FluentWeb
-has reviewed functionality, visualization and presentation parity and retirement
-is separately approved.
+**Deprecated:** This MudBlazor Blazor WebAssembly client remains supported.
+FluentWeb is the preferred client. Retirement requires reviewed functionality,
+visualization and presentation parity and separate approval.
 
 Work pages use `/organizations/{organizationId}/...`. The explicit URL wins over
 account defaults; old project-only links never guess a tenant. Organization and

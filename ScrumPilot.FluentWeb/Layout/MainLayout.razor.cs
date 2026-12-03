@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.FluentUI.AspNetCore.Components;
 using ScrumPilot.FluentWeb.Services;
 using ScrumPilot.Shared.Models;
 using Icons = Microsoft.FluentUI.AspNetCore.Components.Icons;
@@ -26,6 +27,8 @@ public partial class MainLayout
     private ErrorBoundary? _errorBoundary;
     private List<OrganizationSummaryDto> _organizations = [];
     private List<Project> _appBarProjects = [];
+    private FluentMenu? _organizationMenu;
+    private FluentMenu? _projectMenu;
     private UserSettingsDto? _settings;
     private int _loadGeneration;
     private CancellationTokenSource? _sessionCancellation;
@@ -282,24 +285,24 @@ public partial class MainLayout
         throw new HttpRequestException("Request remained unavailable after retries.");
     }
 
-    private Task SelectOrganizationAsync(OrganizationSummaryDto organization)
+    private async Task SelectOrganizationAsync(OrganizationSummaryDto organization)
     {
+        if (_organizationMenu is not null) await _organizationMenu.CloseMenuAsync();
         var uri = new Uri(Navigation.Uri);
         // Rehydrating the selected radio is not a tenant switch: retain the URL's project.
-        if (OrganizationRoutes.OrganizationId(uri) == organization.OrganizationId) return Task.CompletedTask;
+        if (OrganizationRoutes.OrganizationId(uri) == organization.OrganizationId) return;
         Navigation.NavigateTo(OrganizationRoutes.Page(organization.OrganizationId,
             OrganizationRoutes.IsWorkPage(uri) ? OrganizationRoutes.CurrentPage(uri) : "backlog"));
-        return Task.CompletedTask;
     }
 
-    private Task SetGlobalProject(Project project)
+    private async Task SetGlobalProject(Project project)
     {
+        if (_projectMenu is not null) await _projectMenu.CloseMenuAsync();
         var uri = new Uri(Navigation.Uri);
         if (_work is not null && OrganizationRoutes.OrganizationId(uri) == _work.OrganizationId
-            && OrganizationRoutes.ProjectId(uri) == project.ProjectId) return Task.CompletedTask;
+            && OrganizationRoutes.ProjectId(uri) == project.ProjectId) return;
         if (_work is { IsCurrent: true } && _appBarProjects.Any(p => p.ProjectId == project.ProjectId))
             Navigation.NavigateTo(OrganizationRoutes.Page(_work.OrganizationId, OrganizationRoutes.CurrentPage(uri), project.ProjectId));
-        return Task.CompletedTask;
     }
 
     private bool IsCurrent(int generation) => !_disposed && generation == _loadGeneration;

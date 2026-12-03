@@ -58,14 +58,33 @@ public sealed partial class OrganizationContext(DbContextOptions<OrganizationCon
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
+        if (NeedsWorkNumbers())
+        {
+            using var transaction = Database.CurrentTransaction is null ? Database.BeginTransaction() : null;
+            AllocateWorkNumbersAsync(CancellationToken.None).GetAwaiter().GetResult();
+            PrepareTenantChanges();
+            var count = base.SaveChanges(acceptAllChangesOnSuccess);
+            transaction?.Commit();
+            return count;
+        }
         PrepareTenantChanges();
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
 
-    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
+        if (NeedsWorkNumbers())
+        {
+            await using var transaction = Database.CurrentTransaction is null
+                ? await Database.BeginTransactionAsync(cancellationToken) : null;
+            await AllocateWorkNumbersAsync(cancellationToken);
+            PrepareTenantChanges();
+            var count = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+            return count;
+        }
         PrepareTenantChanges();
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 
     private void PrepareTenantChanges()

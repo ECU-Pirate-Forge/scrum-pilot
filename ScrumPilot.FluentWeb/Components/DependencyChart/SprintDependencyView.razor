@@ -4,10 +4,8 @@
 @inject ILogger<SprintDependencyView> Logger
 @inject Microsoft.Extensions.Options.IOptions<FeatureOptions> Features
 
-<section aria-label="Sprint dependencies">
-    <p>Revision @Graph.Revision. Arrows run from prerequisite to dependent.
-        @if (Features.Value.GitHubIntegration) { <span>Ready does not mean approved file scope.</span> }
-    </p>
+<section class="sprint-dependencies" aria-label="Sprint dependencies">
+    @if (Features.Value.GitHubIntegration) { <p>Ready does not mean approved file scope.</p> }
     <label>State filter
         <select @bind="_filter">
             <option value="">All states</option>
@@ -20,16 +18,62 @@
     <div role="toolbar" aria-label="Graph viewport and export">
         @foreach (var action in new[] { "in", "out", "left", "right", "up", "down", "reset" })
         {
-            <FluentButton OnClick="@(() => ViewportAsync(action))">@(action == "in" ? "Zoom in" : action == "out" ? "Zoom out" : action == "reset" ? "Fit / reset" : $"Pan {action}")</FluentButton>
+            <FluentButton role="button" OnClick="@(() => ViewportAsync(action))">@(action == "in" ? "Zoom in" : action == "out" ? "Zoom out" : action == "reset" ? "Fit / reset" : $"Pan {action}")</FluentButton>
         }
-        <FluentButton OnClick="@(() => ExportAsync("mmd"))">Export Mermaid</FluentButton>
-        <FluentButton OnClick="@(() => ExportAsync("svg"))">Export SVG</FluentButton>
+        <FluentButton role="button" OnClick="@(() => ExportAsync("mmd"))">Export Mermaid</FluentButton>
+        <FluentButton role="button" OnClick="@(() => ExportAsync("svg"))">Export SVG</FluentButton>
     </div>
     @if (_error.Length > 0) { <p role="alert">@_error</p> }
     @foreach (var diagnostic in Graph.Diagnostics) { <p role="alert">@diagnostic</p> }
     @if (Graph.Nodes.Length > 200) { <p>Large graph: use filters and the dependency list. No work has been omitted from readiness calculations.</p> }
-    <div id="@_id" class="dependency-chart" aria-label="Dependency diagram"></div>
+    @if (Features.Value.DependencySuggestions && Graph.SprintId.HasValue)
+    {
+        <DependencySuggestions CapturedWork="Scope" Graph="Graph" OnChanged="OnChanged" />
+    }
+    @{
+        var diagram = BuildDiagram();
+    }
+    <div id="@_id" class="dependency-chart" aria-label="Dependency diagram">
+        <svg viewBox="@($"0 0 {diagram.Width} {diagram.Height}")" role="group" aria-label="Dependency graph">
+            <defs>
+                <marker id="@_arrowId" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+                    <path d="M0,0 L8,4 L0,8 z" fill="#64748b"></path>
+                </marker>
+            </defs>
+            @if (diagram.Nodes.Count == 0)
+            {
+                <g><text x="24" y="48" fill="var(--colorNeutralForeground1, #475569)" font-size="12">No matching work items.</text></g>
+            }
+            @foreach (var group in diagram.Groups)
+            {
+                <g>
+                    <rect x="@group.X" y="@group.Y" width="226" height="@group.Height" rx="8"
+                          fill="none" stroke="#94a3b8" stroke-dasharray="4 4"></rect>
+                    <text x="@(group.X + 8)" y="@(group.Y + 15)" fill="var(--colorNeutralForeground1, #475569)" font-size="11">@group.Label</text>
+                </g>
+            }
+            @foreach (var edge in diagram.Edges)
+            {
+                <path d="@DependencySvgLayout.Path(edge)" fill="none" stroke="#64748b" stroke-width="1.5"
+                      marker-end="@($"url(#{_arrowId})")" aria-label="@($"{ShortLabel(edge.Source)} is a prerequisite of {ShortLabel(edge.Target)}")"></path>
+            }
+            @foreach (var node in diagram.Nodes)
+            {
+                var label = NodeLabel(node);
+                <g role="@(node.Data is null ? "img" : "button")" tabindex="@(node.Data is null ? null : "0")"
+                   aria-label="@label" @onclick="@(() => SelectNode(node))" @onkeydown="@(e => NodeKeyDown(e, node))">
+                    <title>@label</title>
+                    <rect x="@node.X" y="@node.Y" width="@DependencySvgLayout.NodeWidth" height="@DependencySvgLayout.NodeHeight"
+                          rx="6" fill="#f8fafc" stroke="#64748b" stroke-dasharray="@(node.Data?.IsBoundary == true ? "4 3" : null)"></rect>
+                    <circle cx="@(node.X + 12)" cy="@(node.Y + 19)" r="4" fill="@NodeColor(node)"></circle>
+                    <text x="@(node.X + 24)" y="@(node.Y + 19)" dominant-baseline="central"
+                          font-size="12" fill="#111827">@ShortLabel(node)</text>
+                </g>
+            }
+        </svg>
+    </div>
     <p>Ready: prerequisites satisfied. Blocked: unresolved prerequisites. Active: started. Done: valid completion. Needs review: invalidated acceptance. External: outside this sprint.</p>
+    <div class="dependency-list">
     <table>
         <caption>Dependency list (the filtered diagram retains prerequisite context)</caption>
         <thead><tr><th>Work</th><th>State</th>@if (Features.Value.GitHubIntegration) { <th>Scope</th> }<th>Blockers / reason</th><th>Actions</th></tr></thead>
@@ -37,10 +81,10 @@
             @foreach (var node in VisibleNodes)
             {
                 <tr>
-                    <td><button @onclick="@(() => _selected = node.Item)">#@node.Item.PbiId @node.Item.Title</button>
+                    <td><button @onclick="@(() => _selected = node.Item)">@node.Item.Type #@node.Item.ProjectNumber @node.Item.Title</button>
                         @if (node.IsBoundary) { <span> (External, read only)</span> }
-                        @if (node.Item.ParentStoryId.HasValue) { <span> / Story #@node.Item.ParentStoryId</span> }
-                        @if (node.Item.ProblemStatementId.HasValue) { <span> / Problem #@node.Item.ProblemStatementId</span> }
+                        @if (node.ParentStoryNumber.HasValue) { <span> / @(node.ParentWorkType == PbiType.Bug ? "Bug" : "Story") #@node.ParentStoryNumber</span> }
+                        @if (node.ProblemNumber.HasValue) { <span> / Problem #@node.ProblemNumber</span> }
                     </td>
                     <td>@node.State</td>
                     @if (Features.Value.GitHubIntegration)
@@ -51,10 +95,10 @@
                     <td>
                         @if (!node.IsBoundary)
                         {
-                            <FluentButton OnClick="@(() => Edit(node))">Dependencies</FluentButton>
+                            <FluentButton role="button" OnClick="@(() => EditAsync(node))">Dependencies</FluentButton>
                             @if (node.State == "Needs review")
                             {
-                                <FluentButton OnClick="@(() => ReviewAsync(node.Item.PbiId))">Review acceptance</FluentButton>
+                                <FluentButton role="button" OnClick="@(() => ReviewAsync(node.Item.PbiId))">Review acceptance</FluentButton>
                             }
                         }
                     </td>
@@ -62,14 +106,29 @@
             }
         </tbody>
     </table>
+    </div>
     @if (_editing is not null)
     {
         <section aria-label="Edit dependencies">
-            <h3>Prerequisites for #@_editing.Item.PbiId</h3>
-            <p>Enter comma-separated prerequisite PBI IDs in this project. Empty removes dependencies. This may require acceptance reviews for already started work.</p>
-            <label>Prerequisite IDs <input @bind="_prerequisites" /></label>
-            <FluentButton OnClick="SaveDependenciesAsync">Save dependencies</FluentButton>
-            <FluentButton OnClick="@(() => _editing = null)">Cancel</FluentButton>
+            <h3>Prerequisites for @_editing.Item.Type #@_editing.Item.ProjectNumber</h3>
+            <p>Select prerequisites in this project. This may require acceptance reviews for already started work.</p>
+            @if (_candidates is null)
+            {
+                <p>Loading available work…</p>
+            }
+            else
+            {
+                @foreach (var candidate in _candidates)
+                {
+                    <label>
+                        <input type="checkbox" checked="@_prerequisiteIds.Contains(candidate.PbiId)"
+                               @onchange="args => TogglePrerequisite(candidate.PbiId, args.Value is true)" />
+                        @candidate.Type #@candidate.ProjectNumber — @candidate.Title
+                    </label>
+                }
+                <FluentButton role="button" OnClick="SaveDependenciesAsync">Save dependencies</FluentButton>
+            }
+            <FluentButton role="button" OnClick="CancelEdit">Cancel</FluentButton>
         </section>
     }
 </section>
@@ -81,19 +140,22 @@
     [Parameter] public EventCallback OnChanged { get; set; }
     protected override object PlanningIdentity => (Graph.ProjectId, Graph.SprintId);
     private readonly string _id = "sprint-graph-" + Guid.NewGuid().ToString("N");
+    private readonly string _arrowId = "sprint-arrow-" + Guid.NewGuid().ToString("N");
     private string? _lastDefinition;
     private long? _renderToken;
     private long _renderGeneration;
     private long? _revision;
-    private string _filter = "", _search = "", _error = "", _prerequisites = "";
+    private string _filter = "", _search = "", _error = "";
     private DependencyGraphNodeDto? _editing;
+    private ProductBacklogItem[]? _candidates;
+    private readonly HashSet<int> _prerequisiteIds = [];
+    private long _editGeneration;
     private long _editRevision;
     private int _editProject;
     private ProductBacklogItem? _selected;
-    private DotNetObjectReference<SprintDependencyView>? _reference;
     private IEnumerable<DependencyGraphNodeDto> VisibleNodes => Graph.Nodes.Where(node =>
         (_filter.Length == 0 || node.State == _filter) && (_search.Length == 0 ||
-            $"{node.Item.PbiId} {node.Item.Title} {node.Item.ParentStoryId} {node.Item.ProblemStatementId}".Contains(_search, StringComparison.OrdinalIgnoreCase)));
+            $"{node.Item.ProjectNumber} {node.Item.Title} {node.ParentStoryNumber} {node.ProblemNumber}".Contains(_search, StringComparison.OrdinalIgnoreCase)));
 
     protected override void OnParametersSet()
     {
@@ -108,15 +170,7 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!Scope.IsCurrent) return;
-        var ids = VisibleNodes.Select(node => node.Item.PbiId).ToHashSet();
-        var pending = new Queue<int>(ids);
-        while (pending.TryDequeue(out var id))
-        {
-            var node = Graph.Nodes.Single(item => item.Item.PbiId == id);
-            foreach (var prerequisite in node.BlockingIds.Concat(Graph.Edges.Where(edge => edge.DependentId == id)
-                         .Select(edge => edge.PrerequisiteId)))
-                if (Graph.Nodes.Any(item => item.Item.PbiId == prerequisite) && ids.Add(prerequisite)) pending.Enqueue(prerequisite);
-        }
+        var ids = DiagramIds();
         var definition = DependencyGraphMermaid.Write(Graph.Nodes.Where(node => ids.Contains(node.Item.PbiId)).ToArray(), Graph.Edges, Graph.Revision);
         if (_lastDefinition == definition) return;
         _lastDefinition = definition;
@@ -124,12 +178,11 @@
         _renderToken = null;
         try
         {
-            var token = await JS.InvokeAsync<long?>("mermaidHelper.render", Scope.Cancellation, _id, definition);
+            var diagram = BuildDiagram();
+            var token = await JS.InvokeAsync<long?>("mermaidHelper.registerNative", Scope.Cancellation,
+                _id, definition, $"0 0 {diagram.Width} {diagram.Height}");
             if (!Scope.IsCurrent || generation != _renderGeneration || token is null) return;
             _renderToken = token;
-            _reference ??= DotNetObjectReference.Create(this);
-            await JS.InvokeVoidAsync("mermaidHelper.attachNodes", Scope.Cancellation, _id, _reference, ids.ToArray(), token.Value);
-            if (!Scope.IsCurrent || generation != _renderGeneration) return;
             _error = "";
         }
         catch (JSException ex)
@@ -151,7 +204,56 @@
         await InvokeAsync(StateHasChanged);
     }
 
-    public override void Dispose() { base.Dispose(); _renderToken = null; _renderGeneration++; _reference?.Dispose(); }
+    public override void Dispose() { base.Dispose(); _renderToken = null; _renderGeneration++; }
+
+    private HashSet<int> DiagramIds()
+    {
+        var ids = VisibleNodes.Select(node => node.Item.PbiId).ToHashSet();
+        var pending = new Queue<int>(ids);
+        while (pending.TryDequeue(out var id))
+        {
+            var node = Graph.Nodes.Single(item => item.Item.PbiId == id);
+            foreach (var prerequisite in node.BlockingIds.Concat(Graph.Edges.Where(edge => edge.DependentId == id)
+                         .Select(edge => edge.PrerequisiteId)))
+                if (Graph.Nodes.Any(item => item.Item.PbiId == prerequisite) && ids.Add(prerequisite)) pending.Enqueue(prerequisite);
+        }
+        return ids;
+    }
+
+    private DependencySvgLayout BuildDiagram()
+    {
+        var ids = DiagramIds();
+        return DependencySvgLayout.Create(Graph.Nodes.Where(node => ids.Contains(node.Item.PbiId)).ToArray(), Graph.Edges);
+    }
+
+    private static string NodeLabel(DependencySvgNode node) => node.Data is null
+        ? "Unresolved prerequisite"
+        : $"{node.Data.Item.Type} #{node.Data.Item.ProjectNumber} {node.Data.Item.Title}, {node.Data.State}{(node.Data.IsBoundary ? ", external" : "")}";
+
+    private static string ShortLabel(DependencySvgNode node)
+    {
+        var value = node.Data is null ? "Unresolved prerequisite" : $"{node.Data.Item.Type} #{node.Data.Item.ProjectNumber} {node.Data.Item.Title}";
+        return value.Length > 26 ? value[..25] + "…" : value;
+    }
+
+    private static string NodeColor(DependencySvgNode node) => node.Data?.State switch
+    {
+        "Ready" => "#107c10",
+        "Active" => "#8a6d00",
+        "Done" => "#666666",
+        "Needs review" => "#744da9",
+        _ => "#a4262c"
+    };
+
+    private void SelectNode(DependencySvgNode node)
+    {
+        if (Scope.IsCurrent && node.Data is not null) _selected = node.Data.Item;
+    }
+
+    private void NodeKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs args, DependencySvgNode node)
+    {
+        if (args.Key is "Enter" or " ") SelectNode(node);
+    }
 
     private async Task ViewportAsync(string action)
     {
@@ -161,23 +263,55 @@
     {
         if (!Scope.IsCurrent || _renderToken is not long token) return;
         try { await JS.InvokeVoidAsync("mermaidHelper.download", _id, format, token); }
-        catch (JSException ex) { Logger.LogWarning(ex, "Graph export failed"); _error = "Render the graph before exporting."; }
+        catch (JSException ex) { Logger.LogWarning(ex, "Graph export failed"); AppNotifications.ShowError("Unable to export the graph."); }
     }
-    private void Edit(DependencyGraphNodeDto node)
+    private async Task EditAsync(DependencyGraphNodeDto node)
     {
         _editing = node;
         _editRevision = Graph.Revision;
         _editProject = Graph.ProjectId;
-        _prerequisites = string.Join(", ", Graph.Edges.Where(edge => edge.DependentId == node.Item.PbiId).Select(edge => edge.PrerequisiteId));
+        _candidates = null;
+        _prerequisiteIds.Clear();
+        _prerequisiteIds.UnionWith(Graph.Edges.Where(edge => edge.DependentId == node.Item.PbiId).Select(edge => edge.PrerequisiteId));
+        var generation = ++_editGeneration;
+        try
+        {
+            var items = await Http.GetFromJsonAsync<List<ProductBacklogItem>>(
+                $"api/Pbi/getNonDraftPbis?projectId={_editProject}", Scope.Cancellation) ?? [];
+            if (!Scope.IsCurrent || generation != _editGeneration) return;
+            _candidates = items.Concat(Graph.Nodes.Select(item => item.Item))
+                .Where(item => item.ProjectId == _editProject && item.PbiId != node.Item.PbiId
+                    && (item.Type == PbiType.Story) == (node.Item.Type == PbiType.Story))
+                .DistinctBy(item => item.PbiId).OrderBy(item => item.Type).ThenBy(item => item.ProjectNumber).ToArray();
+            if (_prerequisiteIds.Any(id => _candidates.All(item => item.PbiId != id)))
+            {
+                _candidates = null;
+                _error = "A current prerequisite is unavailable. Reload the graph before editing.";
+            }
+        }
+        catch (OperationCanceledException) when (!Scope.IsCurrent) { }
+        catch (HttpRequestException ex)
+        {
+            if (!Scope.IsCurrent || generation != _editGeneration) return;
+            Logger.LogWarning(ex, "Unable to load prerequisite choices");
+            _candidates = null;
+            _error = "Unable to load prerequisite choices. Cancel and retry.";
+        }
     }
+
+    private void TogglePrerequisite(int id, bool selected)
+    {
+        if (selected) _prerequisiteIds.Add(id);
+        else _prerequisiteIds.Remove(id);
+    }
+
+    private void CancelEdit() { _editGeneration++; _editing = null; _candidates = null; }
+
     private async Task SaveDependenciesAsync()
     {
-        if (_editing is null) return;
-        var segments = _prerequisites.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (segments.Any(segment => !int.TryParse(segment, out var id) || id <= 0))
-        { _error = "Use positive PBI IDs separated by commas."; return; }
+        if (_editing is null || _candidates is null) return;
         await MutateAsync(() => Http.PutAsJsonAsync($"api/projects/{_editProject}/dependencies",
-            new SetDependenciesRequest(_editing.Item.PbiId, segments.Select(int.Parse).ToArray(), _editRevision)));
+            new SetDependenciesRequest(_editing.Item.PbiId, _prerequisiteIds.Order().ToArray(), _editRevision)));
     }
     private async Task ReviewAsync(int id)
     {
@@ -185,12 +319,12 @@
         {
             var reviews = await Http.GetFromJsonAsync<List<DependencyReview>>($"api/projects/{Graph.ProjectId}/dependency-reviews") ?? [];
             var review = reviews.SingleOrDefault(item => item.PbiId == id);
-            if (review is null) { _error = "No review record is available. Resolve child/prerequisite work and refresh."; return; }
+            if (review is null) { AppNotifications.ShowWarning("No review record is available. Resolve child/prerequisite work and refresh."); return; }
             await MutateAsync(() => Http.PostAsJsonAsync($"api/projects/{Graph.ProjectId}/dependencies/review",
                 new ReviewDependencyRequest(id, review.InvalidationRevision)));
         }
         catch (OperationCanceledException) when (!Scope.IsCurrent) { }
-        catch (HttpRequestException ex) { if (!Scope.IsCurrent) return; Logger.LogWarning(ex, "Review lookup failed"); _error = "Unable to load current acceptance review."; }
+        catch (HttpRequestException ex) { if (!Scope.IsCurrent) return; Logger.LogWarning(ex, "Review lookup failed"); AppNotifications.ShowError("Unable to load current acceptance review."); }
     }
     private async Task MutateAsync(Func<Task<HttpResponseMessage>> send)
     {
@@ -198,12 +332,18 @@
         try
         {
             using var response = await send();
-            if (!response.IsSuccessStatusCode) { _error = await Http.ReadAsStringAsync(response.Content); return; }
-            _editing = null; _error = "";
+            if (!response.IsSuccessStatusCode)
+            {
+                var message = await Http.ReadAsStringAsync(response.Content);
+                if (Scope.IsCurrent) AppNotifications.ShowError(string.IsNullOrWhiteSpace(message) ? "Unable to update dependencies." : message);
+                return;
+            }
+            CancelEdit(); _error = "";
+            AppNotifications.ShowSuccess("Dependency changes saved.");
             await OnChanged.InvokeAsync();
         }
         catch (OperationCanceledException) when (!Scope.IsCurrent) { }
-        catch (HttpRequestException ex) { if (!Scope.IsCurrent) return; Logger.LogWarning(ex, "Dependency update failed"); _error = "Unable to update dependencies."; }
+        catch (HttpRequestException ex) { if (!Scope.IsCurrent) return; Logger.LogWarning(ex, "Dependency update failed"); AppNotifications.ShowError("Unable to update dependencies."); }
     }
     private async Task SavedAsync(ProductBacklogItem item) { _selected = null; await OnChanged.InvokeAsync(); }
 }

@@ -219,10 +219,11 @@ public sealed class TaskSpecificationService(OrganizationContext db, GitHubAppCl
         return approved;
     }
 
-    public static string Markdown(TaskSpecificationRevision spec, RepositorySnapshot? snapshot, IEnumerable<int>? prerequisites = null)
+    public static string Markdown(TaskSpecificationRevision spec, RepositorySnapshot? snapshot,
+        ProductBacklogItem task, IEnumerable<ProductBacklogItem> prerequisites)
     {
         var text = new StringBuilder();
-        text.AppendLine($"# Task #{spec.PbiId}: {spec.Content.Goal}");
+        text.AppendLine($"# Task #{task.ProjectNumber}: {spec.Content.Goal}");
         text.AppendLine($"\nProject: {spec.ProjectId}; specification revision: {spec.Revision}; hash: {spec.ContentHash}");
         text.AppendLine($"Guidelines revision ID: {spec.ProjectGuidelinesRevisionId?.ToString() ?? "none"}; repository SHA: {snapshot?.CommitSha ?? "unverified"}; approval: {spec.Approval}");
         text.AppendLine($"Repository snapshot: {snapshot?.RepositorySnapshotId}; branch: {snapshot?.Branch}; generation run: {spec.GenerationRunId}");
@@ -245,7 +246,7 @@ public sealed class TaskSpecificationService(OrganizationContext db, GitHubAppCl
 
         Section("Tests and verification", spec.Content.VerificationSteps);
         
-        Section("Dependencies", (prerequisites ?? []).Select(id => $"Prerequisite work item #{id}; consult its current completion and review state."));
+        Section("Dependencies", prerequisites.Select(item => $"Prerequisite {item.Type} #{item.ProjectNumber}; consult its current completion and review state."));
         
         Section("Documentation", spec.Content.Documentation);
         

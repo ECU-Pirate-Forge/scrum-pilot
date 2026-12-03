@@ -163,6 +163,31 @@ public sealed class OrganizationManagementTests : FrontendTestBase
     }
 
     [Fact]
+    public void Organization_management_groups_members_and_project_access_in_tabs()
+    {
+        var organization = new OrganizationSummaryDto(7, "Forge", OrganizationRole.Owner, false);
+        var project = new Project { OrganizationId = 7, ProjectId = 12, ProjectName = "Pulse" };
+        HttpResponseFactory = request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path == "/api/organizations")
+                return Json(new[] { organization });
+            if (path == "/api/organizations/7/projects")
+                return Json(new[] { project });
+            return Json(Array.Empty<object>());
+        };
+
+        var cut = Render<OrganizationManagement>(parameters => parameters.Add(page => page.OrganizationId, 7));
+        cut.WaitForState(() => cut.Markup.Contains("Project access"));
+
+        Assert.Contains("Members", cut.Markup);
+        cut.FindAll(".mud-tab").Single(tab => tab.TextContent.Contains("Project access")).Click();
+        cut.WaitForState(() => cut.Markup.Contains("Pulse"));
+        Assert.Contains("Pulse", cut.Markup);
+        Assert.Contains("Danger zone", cut.Markup);
+    }
+
+    [Fact]
     public async Task Danger_zone_supports_leave_and_owner_delete()
     {
         HttpResponseFactory = _ => new HttpResponseMessage(HttpStatusCode.NoContent);

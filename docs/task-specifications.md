@@ -40,8 +40,10 @@ In FluentWeb, open **Task Planning** for a project and select a committed Story
 or Bug. You can add a child task manually or request an AI preview based on the
 selected work item and current project guidelines. This flow does not require a
 configured repository, snapshot, GitHub credential, or GitHub feature enablement.
-AI proposals remain reviewable before selected tasks are saved; accepted tasks
-default to drafts. Regeneration can replace AI-generated child tasks while
+AI proposals remain reviewable before selected tasks are saved. Proposals and
+manual prerequisites start unchecked. Select proposals and choose **Save
+selected task proposals as drafts** or **Approve selected tasks** to create
+committed work directly. Regeneration can replace AI-generated child tasks while
 preserving manually entered tasks. Task removal requires confirmation.
 
 This independent task-creation flow sends its task response JSON Schema to
@@ -81,7 +83,7 @@ and the [review API](api.md#project-story-generation).
 2. Enter **Branch for a new immutable snapshot**, choose **Verify branch snapshot**, and select the returned commit SHA.
 3. Select 1–10 committed, non-Done stories. Enter relevant exact source paths, one per line (1–12 files; each text blob is at most 128 KiB).
 4. Choose **Generate task preview**. Review the structured proposal JSON for acceptance-criteria coverage, exact file operations, commands, documentation, and dependencies.
-5. Select proposals, optionally choose **Save as draft work**, then **Save selected task proposals**. Include prerequisite proposals referenced by selected keys.
+5. Select proposals, then choose **Save selected repository-bound task proposals as drafts** or **Approve selected repository-bound tasks**. Include prerequisite proposals referenced by selected keys. Direct acceptance does not approve the repository file scope; an Owner must approve that separately.
 
 The assembled local-AI prompt is limited to 192 KiB UTF-8; nothing is silently truncated. Secret/sensitive context paths, binary content, symlinks/submodules, and unverifiable trees are rejected. Reduce context if needed. The current UI is a JSON editor, not a visual decomposition wizard. Unaccepted task proposals do not create task PBIs; accepting creates tasks and initial specification revisions. A rejected/unchecked task proposal does not enter the sprint.
 Task-generation audit retains the exact request, instructions, and local context,

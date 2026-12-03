@@ -6,6 +6,7 @@
 .project-generation-sources, .project-generation-controls, .project-generation-runs { display: grid; gap: var(--spacingVerticalM); }
 .project-generation-add, .project-generation-source { min-width: 0; margin: 0; border: 1px solid var(--colorNeutralStroke1); border-radius: var(--borderRadiusLarge); }
 .project-generation-add { display: grid; gap: var(--spacingVerticalM); padding: var(--spacingVerticalM); }
+.project-generation-add-legend { display: flex; align-items: center; gap: var(--spacingHorizontalS); }
 .project-generation-fields { display: grid; gap: var(--spacingVerticalS); }
 .project-generation-fields label { display: grid; gap: var(--spacingVerticalXS); font-weight: 600; }
 .project-generation-fields input, .project-generation-fields textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--colorNeutralStroke1); border-radius: var(--borderRadiusMedium); padding: 0.55rem 0.65rem; background: var(--colorNeutralBackground1); color: var(--colorNeutralForeground1); }
@@ -16,7 +17,7 @@
 .project-generation-source-actions { display: flex; flex-wrap: wrap; gap: var(--spacingHorizontalS); }
 .project-generation-sidebar { display: grid; gap: var(--spacingVerticalM); position: sticky; top: var(--spacingVerticalL); }
 .project-generation-step { display: flex; align-items: center; gap: var(--spacingHorizontalM); }
-.project-generation-step > span { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: var(--colorBrandBackground); color: var(--colorNeutralForegroundOnBrand); font-weight: 800; }
+.project-generation-step > span, .project-generation-step-number { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: var(--colorBrandBackground); color: var(--colorNeutralForegroundOnBrand); font-weight: 800; }
 .project-generation-step h3, .project-generation-step p { margin: 0; }
 .project-generation-step p { margin-top: 0.15rem; color: var(--colorNeutralForeground2); }
 .project-generation-note { margin: 0; color: var(--colorNeutralForeground2); line-height: 1.5; }

@@ -309,6 +309,7 @@ public sealed class ProjectStoryGenerationService(OrganizationContext db, LocalP
             if (hasNew) await SaveStoriesAsync(ct);
             var revision = await db.ProjectGraphStates.Where(s => s.ProjectId == projectId).Select(s => s.Revision).SingleOrDefaultAsync(ct);
             await tx.CommitAsync(ct);
+            planning.NotifyCommitted();
             if (hasNew && notifier is not null) await notifier.NotifyAsync(projectId, revision, ct);
         }
         catch (DbUpdateException ex)
@@ -336,6 +337,7 @@ public sealed class ProjectStoryGenerationService(OrganizationContext db, LocalP
         pbi.LastUpdated = DateTime.UtcNow;
         await SaveStoriesAsync(ct);
         await tx.CommitAsync(ct);
+        planning.NotifyCommitted();
         await NotifyAfterCommitAsync(projectId, ct);
         return pbi;
     }

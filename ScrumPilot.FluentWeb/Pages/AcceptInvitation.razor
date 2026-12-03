@@ -23,6 +23,8 @@
 
 @code {
     [SupplyParameterFromQuery(Name = "token")] public string? Token { get; set; }
+    [SupplyParameterFromQuery] public int? DefaultOrganizationId { get; set; }
+    [SupplyParameterFromQuery] public int? DefaultProjectId { get; set; }
 
     private string? _message;
     private MessageBarIntent _intent = MessageBarIntent.Info;
@@ -37,8 +39,10 @@
         if (user.Identity?.IsAuthenticated != true)
         {
             _redirecting = true;
-            var relative = Navigation.ToBaseRelativePath(Navigation.Uri);
-            Navigation.NavigateTo($"login?returnUrl={Uri.EscapeDataString(new Uri(Navigation.Uri).PathAndQuery)}", replace: true);
+            var returnUrl = BuildReturnUrl();
+            Navigation.NavigateTo(
+                $"login?returnUrl={Uri.EscapeDataString(returnUrl)}",
+                replace: true);
             return;
         }
 
@@ -80,6 +84,28 @@
         };
     }
 
+    private string BuildReturnUrl()
+    {
+        var parameters = new List<string>();
+        if (!string.IsNullOrWhiteSpace(Token))
+        {
+            parameters.Add($"token={Uri.EscapeDataString(Token)}");
+        }
+        if (DefaultOrganizationId.HasValue)
+        {
+            parameters.Add($"defaultOrganizationId={DefaultOrganizationId.Value}");
+        }
+        if (DefaultProjectId.HasValue)
+        {
+            parameters.Add($"defaultProjectId={DefaultProjectId.Value}");
+        }
+
+        return new Uri(
+            new Uri(Navigation.BaseUri),
+            $"accept-invitation?{string.Join('&', parameters)}")
+            .PathAndQuery;
+    }
+
     private async Task HandleAcceptedInvitationAsync(HttpResponseMessage response)
     {
         _redirecting = true;
@@ -106,13 +132,14 @@
         try
         {
             var organizations = await Http.GetFromJsonAsync<List<OrganizationSummaryDto>>("api/organizations") ?? [];
-            var organization = organizations.FirstOrDefault(item => item.OrganizationId == accepted.OrganizationId);
+            var defaultOrganizationId = accepted.DefaultOrganizationId ?? accepted.OrganizationId;
+            var organization = organizations.FirstOrDefault(item => item.OrganizationId == defaultOrganizationId);
             if (organization is not null)
             {
                 OrganizationState.SetOrganization(organization);
                 Navigation.NavigateTo(
                     OrganizationRoutes.Page(
-                        accepted.OrganizationId,
+                        defaultOrganizationId,
                         accepted.DefaultProjectId.HasValue ? "backlog" : "organization-management",
                         accepted.DefaultProjectId),
                     replace: true);
@@ -126,7 +153,7 @@
 
         Navigation.NavigateTo(
             OrganizationRoutes.Page(
-                accepted.OrganizationId,
+                accepted.DefaultOrganizationId ?? accepted.OrganizationId,
                 accepted.DefaultProjectId.HasValue ? "backlog" : "organization-management",
                 accepted.DefaultProjectId),
             forceLoad: true,

@@ -10,7 +10,7 @@
         <FluentSpacer />
         @if (_organizations.Any())
         {
-            <FluentMenu>
+            <FluentMenu @ref="_organizationMenu">
                 <FluentMenuButton Appearance="ButtonAppearance.Transparent"
                                   Class="sp-header-button sp-header-button--selection"
                                   IconStart="@(new Icons.Regular.Size20.Building().WithColor("currentColor"))"
@@ -31,7 +31,7 @@
         }
         @if (_appBarProjects.Any())
         {
-            <FluentMenu>
+            <FluentMenu @ref="_projectMenu">
                 <FluentMenuButton Appearance="ButtonAppearance.Outline"
                                   Class="sp-header-button sp-header-button--project sp-header-button--selection"
                                   IconStart="@(new Icons.Regular.Size20.Folder().WithColor("currentColor"))"

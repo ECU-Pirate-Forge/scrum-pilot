@@ -77,6 +77,19 @@ public sealed class ProjectDependencyServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task GraphCarriesBugParentTypeAndProjectNumberForChildGrouping()
+    {
+        var bug = await Add("Bug", PbiType.Bug);
+        var child = await _repository.AddAsync(new()
+        {
+            ProjectId = _projectId, Title = "Child", Type = PbiType.Task, ParentStoryId = bug.PbiId
+        });
+        var node = (await _service.ReadAsync(_projectId, null, default)).Nodes.Single(item => item.Item.PbiId == child.PbiId);
+        Assert.Equal(PbiType.Bug, node.ParentWorkType);
+        Assert.Equal(bug.ProjectNumber, node.ParentStoryNumber);
+    }
+
+    [Fact]
     public async Task ReopeningPreservesDoneDependentButInvalidatesDownstreamCompletion()
     {
         var first = await Add("First");
@@ -152,6 +165,112 @@ public sealed class ProjectDependencyServiceTests : IAsyncLifetime
         Assert.Equal(0, (await _service.ReadAsync(_projectId, null, default)).Revision);
         await Add("First");
         Assert.True((await _service.ReadAsync(_projectId, null, default)).Revision > 0);
+    }
+
+    [Fact]
+    public async Task SuggestionReview_AddsOrReplacesOnlySelectedDependents()
+    {
+        var old = await Add("Old");
+        var added = await Add("New");
+        var dependent = await Add("Dependent");
+        var other = await Add("Other");
+        var graph = await _service.ReadAsync(_projectId, null, default);
+        await _service.SetAsync(_projectId, new(dependent.PbiId, [old.PbiId], graph.Revision), default);
+        graph = await _service.ReadAsync(_projectId, null, default);
+        await _service.SetAsync(_projectId, new(other.PbiId, [old.PbiId], graph.Revision), default);
+        var (run, candidate, revision) = await Suggest(dependent.PbiId, added.PbiId);
+        await _service.ReviewSuggestionsAsync(_projectId, new(run, [candidate], [], false, revision), default);
+        Assert.Equal(new[] { old.PbiId, added.PbiId }.Order(), await _db.PbiDependencies
+            .Where(item => item.DependentPbiId == dependent.PbiId).Select(item => item.PrerequisitePbiId).Order().ToArrayAsync());
+        Assert.Equal(DependencySuggestionDecision.Accepted,
+            (await _db.DependencySuggestions.SingleAsync(item => item.DependencySuggestionId == candidate)).Decision);
+
+        var (replacementRun, replacement, current) = await Suggest(dependent.PbiId, added.PbiId);
+        await _service.ReviewSuggestionsAsync(_projectId, new(replacementRun, [replacement], [], true, current), default);
+        Assert.Equal(new[] { added.PbiId }, await _db.PbiDependencies.Where(item => item.DependentPbiId == dependent.PbiId)
+            .Select(item => item.PrerequisitePbiId).ToArrayAsync());
+        Assert.Equal(old.PbiId, (await _db.PbiDependencies.SingleAsync(item => item.DependentPbiId == other.PbiId)).PrerequisitePbiId);
+        Assert.Equal(added.PbiId, (await _db.Stories.SingleAsync(item => item.PbiId == dependent.PbiId)).DependsOnPbiId);
+    }
+
+    [Fact]
+    public async Task SuggestionReview_RejectsWithoutChangingGraph_AndRejectsStaleReview()
+    {
+        var first = await Add("First");
+        var second = await Add("Second");
+        var (run, candidate, revision) = await Suggest(first.PbiId, second.PbiId);
+        await _service.ReviewSuggestionsAsync(_projectId, new(run, [], [candidate], false, revision), default);
+        Assert.Empty(await _db.PbiDependencies.ToListAsync());
+        Assert.Equal(revision, (await _service.ReadAsync(_projectId, null, default)).Revision);
+        Assert.Equal(DependencySuggestionDecision.Rejected,
+            (await _db.DependencySuggestions.SingleAsync(item => item.DependencySuggestionId == candidate)).Decision);
+
+        var (staleRun, stale, oldRevision) = await Suggest(first.PbiId, second.PbiId);
+        await Add("Graph change");
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _service.ReviewSuggestionsAsync(_projectId, new(staleRun, [stale], [], false, oldRevision), default));
+        _db.ChangeTracker.Clear();
+        Assert.Empty(await _db.PbiDependencies.ToListAsync());
+        Assert.Equal(DependencySuggestionDecision.Pending,
+            (await _db.DependencySuggestions.SingleAsync(item => item.DependencySuggestionId == stale)).Decision);
+    }
+
+    [Fact]
+    public async Task SuggestionReview_CyclicBatchDoesNotPartiallyApply()
+    {
+        var first = await Add("First");
+        var second = await Add("Second");
+        var (run, candidate, revision) = await Suggest(first.PbiId, second.PbiId);
+        var reverse = new DependencySuggestion
+        {
+            ProjectId = _projectId, DependencySuggestionRunId = run,
+            DependentPbiId = second.PbiId, PrerequisitePbiId = first.PbiId, Reason = "Reverse"
+        };
+        _db.DependencySuggestions.Add(reverse);
+        await _db.SaveChangesAsync();
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            _service.ReviewSuggestionsAsync(_projectId, new(run, [candidate, reverse.DependencySuggestionId], [], false, revision), default));
+        _db.ChangeTracker.Clear();
+        Assert.Empty(await _db.PbiDependencies.ToListAsync());
+        Assert.All(await _db.DependencySuggestions.ToArrayAsync(), item =>
+            Assert.Equal(DependencySuggestionDecision.Pending, item.Decision));
+    }
+
+    [Fact]
+    public async Task SuggestionRejectionDoesNotRequireRepairingAnExistingCycle()
+    {
+        var first = await Add("First");
+        var second = await Add("Second");
+        var third = await Add("Third");
+        _db.PbiDependencies.AddRange(
+            new() { ProjectId = _projectId, DependentPbiId = first.PbiId, PrerequisitePbiId = second.PbiId },
+            new() { ProjectId = _projectId, DependentPbiId = second.PbiId, PrerequisitePbiId = first.PbiId });
+        await _db.SaveChangesAsync();
+        var (run, candidate, revision) = await Suggest(third.PbiId, first.PbiId);
+        await _service.ReviewSuggestionsAsync(_projectId, new(run, [], [candidate], false, revision), default);
+        Assert.Equal(2, await _db.PbiDependencies.CountAsync());
+        Assert.Equal(DependencySuggestionDecision.Rejected,
+            (await _db.DependencySuggestions.SingleAsync(item => item.DependencySuggestionId == candidate)).Decision);
+    }
+
+    private async Task<(int Run, int Candidate, long Revision)> Suggest(int dependent, int prerequisite)
+    {
+        var revision = (await _service.ReadAsync(_projectId, null, default)).Revision;
+        var run = new DependencySuggestionRun
+        {
+            ProjectId = _projectId, GraphRevision = revision, ActorId = "member",
+            StorageKey = new string('a', 32), State = DependencySuggestionState.Ready
+        };
+        _db.DependencySuggestionRuns.Add(run);
+        await _db.SaveChangesAsync();
+        var candidate = new DependencySuggestion
+        {
+            ProjectId = _projectId, DependencySuggestionRunId = run.DependencySuggestionRunId,
+            DependentPbiId = dependent, PrerequisitePbiId = prerequisite, Reason = "Prerequisite"
+        };
+        _db.DependencySuggestions.Add(candidate);
+        await _db.SaveChangesAsync();
+        return (run.DependencySuggestionRunId, candidate.DependencySuggestionId, revision);
     }
 
     private async Task<ProductBacklogItem> Add(string title, PbiType type = PbiType.Task) =>

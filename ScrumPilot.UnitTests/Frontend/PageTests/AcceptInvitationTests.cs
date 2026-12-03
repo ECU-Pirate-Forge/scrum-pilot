@@ -15,13 +15,16 @@ public sealed class AcceptInvitationTests : FrontendTestBase
     public void Anonymous_user_is_sent_to_login_with_local_token_return_url()
     {
         var navigation = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
-        navigation.NavigateTo("/accept-invitation?token=secret-value");
+        navigation.NavigateTo(
+            "/accept-invitation?token=secret-value&defaultOrganizationId=7&defaultProjectId=44");
 
         Render<AcceptInvitation>();
 
         var query = QueryHelpers.ParseQuery(new Uri(navigation.Uri).Query);
         Assert.Equal("/login", new Uri(navigation.Uri).AbsolutePath);
-        Assert.Equal("/accept-invitation?token=secret-value", query["returnUrl"]);
+        Assert.Equal(
+            "/accept-invitation?token=secret-value&defaultOrganizationId=7&defaultProjectId=44",
+            query["returnUrl"]);
         Assert.DoesNotContain("secret-value", HttpRequests);
     }
 
@@ -32,7 +35,7 @@ public sealed class AcceptInvitationTests : FrontendTestBase
         HttpResponseFactory = request => request.Method == HttpMethod.Post
             ? new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new StringContent("""{"organizationId":7,"defaultProjectId":44}""")
+                Content = new StringContent("""{"organizationId":7,"defaultProjectId":44,"defaultOrganizationId":7}""")
             }
             : new HttpResponseMessage(HttpStatusCode.OK)
             {

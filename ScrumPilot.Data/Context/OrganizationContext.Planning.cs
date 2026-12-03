@@ -22,6 +22,8 @@ public sealed partial class OrganizationContext
     public DbSet<DependencyReview> DependencyReviews => Set<DependencyReview>();
     public DbSet<DependencyReviewEvent> DependencyReviewEvents => Set<DependencyReviewEvent>();
     public DbSet<ProjectGraphState> ProjectGraphStates => Set<ProjectGraphState>();
+    public DbSet<DependencySuggestionRun> DependencySuggestionRuns => Set<DependencySuggestionRun>();
+    public DbSet<DependencySuggestion> DependencySuggestions => Set<DependencySuggestion>();
     public DbSet<TaskPullRequestBinding> TaskPullRequestBindings => Set<TaskPullRequestBinding>();
     public DbSet<PullRequestScopeCheck> PullRequestScopeChecks => Set<PullRequestScopeCheck>();
     public DbSet<NonTaskPullRequestException> NonTaskPullRequestExceptions => Set<NonTaskPullRequestException>();
@@ -32,6 +34,9 @@ public sealed partial class OrganizationContext
         model.Entity<PlanningPurgeScope>().Property(scope => scope.ProjectId).ValueGeneratedNever();
         model.Entity<PlanningPurgeScope>().ToTable("PlanningPurgeScopes");
         model.Entity<ProductBacklogItem>().HasAlternateKey(x => new { x.ProjectId, x.PbiId });
+        model.Entity<ProductBacklogItem>().Property<int>("NumberKind")
+            .HasComputedColumnSql("CASE WHEN [Type] = 'Task' THEN 1 ELSE 0 END", stored: true);
+        model.Entity<ProductBacklogItem>().HasIndex("ProjectId", "NumberKind", "ProjectNumber").IsUnique();
         model.Entity<ProductBacklogItem>().Property(x => x.Version).IsConcurrencyToken();
         model.Entity<ProductBacklogItem>().Property(x => x.GenerationCandidateKey)
             .HasMaxLength(100).UseCollation("Latin1_General_100_BIN2");
@@ -62,8 +67,15 @@ public sealed partial class OrganizationContext
         var problems = model.Entity<ProblemStatement>();
         Scope(problems, nameof(ProblemStatement.ProblemStatementId));
         problems.Property(x => x.Title).HasMaxLength(200);
+        problems.HasIndex(x => new { x.ProjectId, x.ProjectNumber }).IsUnique();
         problems.Property(x => x.Version).IsConcurrencyToken();
         problems.HasIndex(x => new { x.ProjectId, x.IsArchived });
+
+        var numbers = model.Entity<ProjectWorkNumberCounter>();
+        numbers.HasKey(x => x.ProjectId);
+        numbers.Property(x => x.ProjectId).ValueGeneratedNever();
+        numbers.HasOne<Project>().WithOne().HasForeignKey<ProjectWorkNumberCounter>(x => x.ProjectId)
+            .OnDelete(DeleteBehavior.Cascade);
 
         var runs = model.Entity<GenerationRun>();
         Scope(runs, nameof(GenerationRun.GenerationRunId));
@@ -183,6 +195,22 @@ public sealed partial class OrganizationContext
         graph.Property(x => x.Revision).IsConcurrencyToken();
         // Graph state alone is not historical content and must not prevent legacy project deletion.
         graph.HasOne<Project>().WithOne().HasForeignKey<ProjectGraphState>(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+
+        var suggestionRuns = model.Entity<DependencySuggestionRun>();
+        Scope(suggestionRuns, nameof(DependencySuggestionRun.DependencySuggestionRunId));
+        suggestionRuns.Property(item => item.ActorId).HasMaxLength(450);
+        suggestionRuns.Property(item => item.StorageKey).HasMaxLength(32);
+        suggestionRuns.Property(item => item.State).HasConversion<string>().HasMaxLength(32);
+        suggestionRuns.Property(item => item.Error).HasMaxLength(1000);
+        suggestionRuns.HasIndex(item => new { item.ProjectId, item.State });
+        var suggestions = model.Entity<DependencySuggestion>();
+        Scope(suggestions, nameof(DependencySuggestion.DependencySuggestionId));
+        suggestions.Property(item => item.Decision).HasConversion<string>().HasMaxLength(32);
+        suggestions.Property(item => item.Reason).HasMaxLength(1000);
+        suggestions.HasIndex(item => new { item.DependencySuggestionRunId, item.DependentPbiId, item.PrerequisitePbiId }).IsUnique();
+        suggestions.HasOne<DependencySuggestionRun>().WithMany()
+            .HasForeignKey(item => new { item.ProjectId, item.DependencySuggestionRunId })
+            .HasPrincipalKey(item => new { item.ProjectId, item.DependencySuggestionRunId }).OnDelete(DeleteBehavior.Cascade);
 
         var bindings = model.Entity<TaskPullRequestBinding>();
         Scope(bindings, nameof(TaskPullRequestBinding.TaskPullRequestBindingId));
