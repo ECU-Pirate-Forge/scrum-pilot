@@ -99,7 +99,9 @@ public static class DependencyGraphEvaluator
             if (invalidParents.Contains(item.PbiId)) reasons.Add("Parent work item is missing or invalid.");
             if (needsReview?.Contains(item.PbiId) == true) reasons.Add("A prerequisite changed; acceptance review is required.");
             foreach (var id in blockers)
-                reasons.Add(byId.ContainsKey(id) ? $"Prerequisite #{id} is not satisfied." : $"Prerequisite #{id} is missing.");
+                reasons.Add(byId.TryGetValue(id, out var blocker)
+                    ? $"Prerequisite {blocker.Type} #{blocker.ProjectNumber} is not satisfied."
+                    : "A prerequisite is missing.");
             if (cyclicNodes.Contains(item.PbiId)) reasons.Add("This work belongs to an effective dependency cycle; repair dependencies before starting work.");
             if (item.IsDraft) reasons.Add("Draft work is not committed.");
             if (item.Status == PbiStatus.Done && !satisfied[item.PbiId] && blockers.Length == 0

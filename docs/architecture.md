@@ -1,9 +1,10 @@
 # Architecture
 
 ScrumPilot runs an ASP.NET Core API with two supported Blazor WebAssembly clients:
-MudBlazor Web and FluentWeb. Both use the same organization-qualified REST and
-SignalR contracts. FluentWeb does not replace Web until functional, visualization,
-and presentation parity have been reviewed.
+MudBlazor Web and FluentWeb. MudBlazor Web is deprecated but remains supported;
+FluentWeb is preferred. Both use the same organization-qualified REST and SignalR
+contracts. Web is not retired until functional, visualization, and presentation
+parity have been reviewed.
 
 ## Resource and configuration ownership
 

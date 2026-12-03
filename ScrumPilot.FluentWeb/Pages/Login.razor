@@ -120,8 +120,7 @@
                 || canonical.Any(character =>
                     character == '\\'
                     || char.IsControl(character)
-                    || char.IsWhiteSpace(character))
-                || Uri.TryCreate(canonical, UriKind.Absolute, out _))
+                    || char.IsWhiteSpace(character)))
             {
                 return "/";
             }

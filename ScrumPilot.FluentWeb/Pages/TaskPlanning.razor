@@ -38,7 +38,7 @@ else
                     <option value="0">Select a committed story or bug</option>
                     @foreach (var source in EligibleSources)
                     {
-                        <option value="@source.PbiId">#@source.PbiId @source.Type: @source.Title</option>
+                        <option value="@source.PbiId">#@source.ProjectNumber @source.Type: @source.Title</option>
                     }
                 </select>
             </label>
@@ -58,7 +58,7 @@ else
                                 <input type="checkbox"
                                        checked="@_manualPrerequisiteIds.Contains(task.PbiId)"
                                        @onchange="args => ToggleManualPrerequisite(task.PbiId, args)" />
-                                #@task.PbiId @task.Title
+                                #@task.ProjectNumber @task.Title
                             </label>
                         }
                     </fieldset>
@@ -107,13 +107,13 @@ else
                 @foreach (var task in ChildTasks(sourcePbi.PbiId))
                 {
                     <details>
-                        <summary>#@task.PbiId @task.Title (@(task.IsDraft ? "Draft" : task.Status.ToString()))</summary>
+                        <summary>#@task.ProjectNumber @task.Title (@(task.IsDraft ? "Draft" : task.Status.ToString()))</summary>
                         @if (task.Origin == PbiOrigin.AiGenerated)
                         {
                             <label>Copyable implementation spec
                                 <textarea rows="16" readonly>@task.Description</textarea>
                             </label>
-                            <FluentButton OnClick="@(() => CopyAsync(task.Description))">Copy task @task.PbiId</FluentButton>
+                            <FluentButton OnClick="@(() => CopyAsync(task.Description))">Copy task @task.ProjectNumber</FluentButton>
                         }
                         else
                         {
@@ -138,18 +138,18 @@ else
                 <select @bind="_taskId">
                     <option value="0">Select a task</option>
                     @foreach (var task in _items.Where(item => item.Type == PbiType.Task))
-                    { <option value="@task.PbiId">#@task.PbiId @task.Title</option> }
+                    { <option value="@task.PbiId">#@task.ProjectNumber @task.Title</option> }
                 </select>
             </label>
             @if (_taskId > 0)
-            { <TaskSpecificationEditor @key="(Scope.OrganizationId, ProjectId.Value, _taskId)" CapturedWork="Scope" ProjectId="ProjectId.Value" TaskId="_taskId" IsOwner="IsOwner" Snapshots="_snapshots" /> }
+            { <TaskSpecificationEditor @key="(Scope.OrganizationId, ProjectId.Value, _taskId)" CapturedWork="Scope" ProjectId="ProjectId.Value" TaskId="_taskId" TaskNumber="@(_items.FirstOrDefault(task => task.PbiId == _taskId)?.ProjectNumber)" IsOwner="IsOwner" Snapshots="_snapshots" /> }
         </section>
         <section class="sp-panel" aria-label="Legacy repository-backed task generation">
             <h2>Generate tasks with repository context</h2>
             @foreach (var story in _items.Where(item => item.Type == PbiType.Story && !item.IsDraft))
             {
                 <label><input type="checkbox" checked="@_selectedStories.Contains(story.PbiId)" @onchange="args => Select(story.PbiId, args.Value is true)" />
-                    #@story.PbiId @story.Title
+                    #@story.ProjectNumber @story.Title
                 </label>
             }
             <label>Branch for a new immutable snapshot <input @bind="_branch" /></label>
@@ -351,7 +351,7 @@ else
     private async Task DeleteTaskAsync(ProductBacklogItem task) => await ExecuteAsync(async () =>
     {
         if (!await JS.InvokeAsync<bool>("confirm",
-                $"Permanently remove task #{task.PbiId} and its task-owned planning records?"))
+                $"Permanently remove task #{task.ProjectNumber} and its task-owned planning records?"))
             return;
         using var response = await Http.DeleteAsync(
             $"api/projects/{ProjectId}/task-creation/{task.PbiId}");

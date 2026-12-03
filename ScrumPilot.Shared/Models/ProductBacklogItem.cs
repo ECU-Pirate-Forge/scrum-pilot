@@ -8,6 +8,9 @@
         /// <summary>Unique identifier for this PBI.</summary>
         public int PbiId { get; set; }
 
+        /// <summary>Number within this project's story/bug or task sequence.</summary>
+        public int ProjectNumber { get; set; }
+
         /// <summary>The project this PBI belongs to.</summary>
         public int ProjectId { get; set; }
 
@@ -56,6 +59,12 @@
         /// <summary>PBI ID this item depends on, used to build the dependency graph.</summary>
         public int? DependsOnPbiId { get; set; }
 
+        [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+        public int? DependsOnProjectNumber { get; set; }
+        [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+        public PbiType? DependsOnType { get; set; }
+        [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+        public int? ProblemProjectNumber { get; set; }
         public int? ParentStoryId { get; set; }
         public int? ProblemStatementId { get; set; }
         public int? GenerationRunId { get; set; }

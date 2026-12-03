@@ -22,8 +22,9 @@ AI-assisted Scrum project management for multi-organization teams, built with
 - Optional GitHub App task-scope checks with durable publication recovery
   (disabled by default).
 
-Both **MudBlazor Web** and **FluentWeb** are supported. FluentWeb must reach
-reviewed functional, visualization, and presentation parity before Web is retired.
+Both **MudBlazor Web** and **FluentWeb** are supported. MudBlazor Web is
+deprecated; FluentWeb is the preferred client. Retirement still requires
+reviewed functional, visualization, and presentation parity.
 
 ## Guided planning
 
@@ -111,7 +112,7 @@ ordinary Scrum work.
 | [Data](ScrumPilot.Data/README.md) | EF Core contexts, SQL Server migrations and operations |
 | [Shared](ScrumPilot.Shared/README.md) | Domain models and API contracts |
 | [Client](ScrumPilot.Client/README.md) | UI-neutral tenant routes and request lifetimes |
-| [Web](ScrumPilot.Web/README.md) | Supported MudBlazor client |
+| [Web](ScrumPilot.Web/README.md) | Deprecated, supported MudBlazor client |
 | [FluentWeb](ScrumPilot.FluentWeb/README.md) | Fluent UI client and visualizations |
 | [ServiceDefaults](ScrumPilot.ServiceDefaults/README.md) | Server discovery, health, resilience, telemetry |
 | [UnitTests](ScrumPilot.UnitTests/README.md) | Backend, SQL Server, and MudBlazor tests |

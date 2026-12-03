@@ -79,6 +79,7 @@ public sealed class LoginTests : FluentFrontendTestBase
         navigation.NavigateTo($"/login?returnUrl={Uri.EscapeDataString(returnUrl)}");
 
         using var cut = context.Render<Login>();
+        Assert.Equal(returnUrl, cut.Instance.ReturnUrl);
         cut.Find("#username").Change("captain");
         cut.Find("#password").Change("Secure!Password42");
         await cut.Find("form").SubmitAsync();
@@ -87,6 +88,31 @@ public sealed class LoginTests : FluentFrontendTestBase
         {
             Assert.Equal(returnUrl, new Uri(navigation.Uri).PathAndQuery);
         });
+    }
+
+    [Theory]
+    [InlineData("https://evil.example/")]
+    [InlineData("//evil.example/")]
+    [InlineData("/%2fevil.example/")]
+    [InlineData("/%5cevil.example/")]
+    public async Task Successful_login_rejects_external_return_urls(string returnUrl)
+    {
+        var auth = new RecordingAuthService(true);
+        using var context = new BunitContext();
+        context.Services.AddFluentUIComponents();
+        context.Services.AddLogging();
+        context.Services.AddScoped<IAuthService>(_ => auth);
+        context.Renderer.SetRendererInfo(new RendererInfo("WebAssembly", true));
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        var navigation = context.Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo($"/login?returnUrl={Uri.EscapeDataString(returnUrl)}");
+
+        using var cut = context.Render<Login>();
+        cut.Find("#username").Change("captain");
+        cut.Find("#password").Change("Secure!Password42");
+        await cut.Find("form").SubmitAsync();
+
+        Assert.Equal("/", new Uri(navigation.Uri).PathAndQuery);
     }
 
     private sealed class RecordingAuthService(bool result) : IAuthService

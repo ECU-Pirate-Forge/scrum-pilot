@@ -5,7 +5,7 @@
 @inject ILogger<TaskSpecificationEditor> Logger
 
 <section aria-label="Task specification">
-    <h2>Task #@TaskId specification</h2>
+    <h2>Task #@TaskNumber specification</h2>
     @if (_error.Length > 0) { <p role="alert">@_error</p> }
     @if (_notice.Length > 0) { <p role="status">@_notice</p> }
     <p>Scope status: @(_status?.IsCurrent == true ? "Approved and current" : "Not implementation-approved")</p>
@@ -51,6 +51,7 @@
 @code {
     [Parameter] public int ProjectId { get; set; }
     [Parameter] public int TaskId { get; set; }
+    [Parameter] public int? TaskNumber { get; set; }
     protected override object PlanningIdentity => (ProjectId, TaskId);
     [Parameter] public bool IsOwner { get; set; }
     [Parameter] public RepositorySnapshot[] Snapshots { get; set; } = [];

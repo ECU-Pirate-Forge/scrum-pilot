@@ -8,7 +8,7 @@
             <option value="">— None —</option>
             @foreach (var pbi in ProjectPbis.Where(p => p.PbiId != Draft.PbiId))
             {
-                <option value="@pbi.PbiId">#@pbi.PbiId — @pbi.Title</option>
+                <option value="@pbi.PbiId">@pbi.Type #@pbi.ProjectNumber — @pbi.Title</option>
             }
         </InputSelect>
     </label>
@@ -16,7 +16,7 @@
     @if (Draft.DependsOnPbiId is { } dependencyId)
     {
         <FluentButton Appearance="ButtonAppearance.Subtle" OnClick="@(() => OnNavigateToPbi.InvokeAsync(dependencyId))">
-            Open dependency #@dependencyId
+            Open dependency
         </FluentButton>
     }
 </div>

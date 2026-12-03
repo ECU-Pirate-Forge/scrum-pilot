@@ -80,7 +80,9 @@ public sealed class PullRequestScopeService(OrganizationContext db, GitHubAppCli
         if (success)
             await github.EnsureExclusivePullRequestHeadAsync(repository.InstallationId, repository.GitHubRepositoryId,
                 repository.Owner, repository.Name, binding.PullRequestNumber, pr.HeadSha, ct);
-        var summary = $"Task #{binding.PbiId}; spec revision {spec.Revision}; hash {spec.ContentHash}; base {pr.BaseSha}; merge-base {pr.MergeBaseSha}.\n"
+        var taskNumber = await db.Stories.Where(item => item.ProjectId == binding.ProjectId && item.PbiId == binding.PbiId)
+            .Select(item => item.ProjectNumber).SingleAsync(ct);
+        var summary = $"Task #{taskNumber}; spec revision {spec.Revision}; hash {spec.ContentHash}; base {pr.BaseSha}; merge-base {pr.MergeBaseSha}.\n"
             + (success ? "Every net changed file and operation is approved. This does not verify semantics or test execution." : string.Join("\n", errors));
         var checkId = await github.PublishCheckAsync(repository.InstallationId, repository.GitHubRepositoryId,
             repository.Owner, repository.Name, pr.HeadSha, success, summary, ct);

@@ -94,11 +94,13 @@ public sealed class TaskSpecificationsController(ICurrentUser user, IOrganizatio
 
         var task = await db.Stories.SingleAsync(item => item.ProjectId == projectId && item.PbiId == taskId, ct);
 
-        var dependencies = await db.PbiDependencies.Where(item => item.ProjectId == projectId
+        var dependencyIds = await db.PbiDependencies.Where(item => item.ProjectId == projectId
             && (item.DependentPbiId == taskId || item.DependentPbiId == task.ParentStoryId))
             .Select(item => item.PrerequisitePbiId).Distinct().Order().ToArrayAsync(ct);
             
-        return Content(TaskSpecificationService.Markdown(spec, snapshot, dependencies), "text/markdown", System.Text.Encoding.UTF8);
+        var dependencies = await db.Stories.AsNoTracking().Where(item => item.ProjectId == projectId
+            && dependencyIds.Contains(item.PbiId)).ToArrayAsync(ct);
+        return Content(TaskSpecificationService.Markdown(spec, snapshot, task, dependencies), "text/markdown", System.Text.Encoding.UTF8);
     }
 
     [HttpGet("manifest")]
