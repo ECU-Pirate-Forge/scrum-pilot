@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Net;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 using ScrumPilot.Client;
 using ScrumPilot.FluentWeb.Services;
 using ScrumPilot.FluentWeb.Components.Pbi;
@@ -131,6 +132,7 @@ public sealed class ProjectGenerationUiTests : FluentFrontendTestBase
     [Fact]
     public void ProjectProposalAcceptanceUsesServerIdentityAndNeverLegacyCreate()
     {
+        var notifications = Notifications;
         var pbi = new ProductBacklogItem
         {
             ProjectId = 17,
@@ -158,13 +160,15 @@ public sealed class ProjectGenerationUiTests : FluentFrontendTestBase
             Assert.Equal(1, Assert.Single(payload.Items).ProposalId);
             Assert.Equal("Edited preview", payload.Items[0].Title);
             Assert.Empty(Http.RequestsTo(HttpMethod.Post, "api/Pbi/createStories"));
-            Assert.Contains("All generated PBIs have been saved", cut.Markup);
+            Assert.DoesNotContain("All generated PBIs have been saved", cut.Markup);
+            notifications.Received(1).ShowSuccess("Project stories saved with their source and generation run.");
         });
     }
 
     [Fact]
     public void RemainingAcceptanceUsesSnapshotIdsAndExcludesAlreadyAcceptedCandidate()
     {
+        var notifications = Notifications;
         var first = new ProductBacklogItem
         {
             PbiId = 201,
@@ -198,7 +202,8 @@ public sealed class ProjectGenerationUiTests : FluentFrontendTestBase
             var payload = JsonSerializer.Deserialize<AcceptProjectStoriesRequest>(request.Body!, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
             Assert.Equal(2, Assert.Single(payload.Items).ProposalId);
             Assert.Equal(0, payload.Items[0].ExpectedVersion);
-            Assert.Contains("All generated PBIs have been saved", cut.Markup);
+            Assert.DoesNotContain("All generated PBIs have been saved", cut.Markup);
+            notifications.Received(1).ShowSuccess("Project stories saved with their source and generation run.");
         });
     }
 

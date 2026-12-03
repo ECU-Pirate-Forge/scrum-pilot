@@ -13,15 +13,6 @@
 <div class="draft-pbi-page">
     <AppPageHeader Title="Draft Stories" Subtitle="Review AI-generated PBIs before moving them into the active backlog." />
 
-    @if (!string.IsNullOrWhiteSpace(_successMessage))
-    {
-        <FluentMessageBar Intent="MessageBarIntent.Success">@_successMessage</FluentMessageBar>
-    }
-    @if (!string.IsNullOrWhiteSpace(_errorMessage))
-    {
-        <FluentMessageBar Intent="MessageBarIntent.Error">@_errorMessage</FluentMessageBar>
-    }
-
     @if (!Scope.ProjectId.HasValue)
     {
         <AppEmptyState Title="Select a project" Message="Select a project to view its draft PBIs." Icon="@(new Icons.Regular.Size24.Folder())" />
@@ -83,8 +74,6 @@
     private readonly HashSet<int> _rejectingIds = [];
     private bool _loading;
     private bool _loadFailed;
-    private string _errorMessage = string.Empty;
-    private string _successMessage = string.Empty;
     private ProductBacklogItem? _modifyingPbi;
 
     protected override async Task OnInitializedAsync()
@@ -107,8 +96,6 @@
     private async Task LoadDraftPbisAsync()
     {
         _draftPbis.Clear();
-        _errorMessage = string.Empty;
-        _successMessage = string.Empty;
         _loadFailed = false;
 
         if (!Scope.ProjectId.HasValue)
@@ -127,7 +114,6 @@
         {
             Logger.LogWarning(ex, "Failed to load draft PBIs for project {ProjectId}", ProjectState.SelectedProjectId);
             _loadFailed = true;
-            _errorMessage = "Failed to load draft PBIs.";
         }
         finally
         {
@@ -142,27 +128,24 @@
             return;
         }
 
-        _errorMessage = string.Empty;
-        _successMessage = string.Empty;
         try
         {
             var response = await Http.PostAsJsonAsync("api/Pbi/CommitPbi", pbi);
+            if (!Scope.IsCurrent) return;
             if (!response.IsSuccessStatusCode)
             {
-                _errorMessage = "Failed to commit draft PBI.";
-                Notifications.ShowError(_errorMessage);
+                Notifications.ShowError("Failed to commit draft PBI.");
                 return;
             }
 
             _draftPbis.Remove(pbi);
-            _successMessage = $"Committed {pbi.Title}.";
-            Notifications.ShowSuccess(_successMessage);
+            Notifications.ShowSuccess($"Committed {pbi.Title}.");
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
+            if (!Scope.IsCurrent) return;
             Logger.LogWarning(ex, "Failed to commit draft PBI {PbiId}", pbi.PbiId);
-            _errorMessage = "Failed to connect to server.";
-            Notifications.ShowError(_errorMessage);
+            Notifications.ShowError("Failed to connect to server.");
         }
         finally
         {
@@ -186,7 +169,6 @@
             _draftPbis[index] = pbi;
         }
         _modifyingPbi = null;
-        _successMessage = $"Saved {pbi.Title}.";
         return Task.CompletedTask;
     }
 
@@ -208,27 +190,24 @@
             return;
         }
 
-        _errorMessage = string.Empty;
-        _successMessage = string.Empty;
         try
         {
             var response = await Http.DeleteAsync($"api/Pbi/{pbi.PbiId}");
+            if (!Scope.IsCurrent) return;
             if (!response.IsSuccessStatusCode)
             {
-                _errorMessage = "Failed to reject draft PBI.";
-                Notifications.ShowError(_errorMessage);
+                Notifications.ShowError("Failed to reject draft PBI.");
                 return;
             }
 
             _draftPbis.Remove(pbi);
-            _successMessage = $"Rejected {pbi.Title}.";
-            Notifications.ShowSuccess(_successMessage);
+            Notifications.ShowSuccess($"Rejected {pbi.Title}.");
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
+            if (!Scope.IsCurrent) return;
             Logger.LogWarning(ex, "Failed to reject draft PBI {PbiId}", pbi.PbiId);
-            _errorMessage = "Failed to connect to server.";
-            Notifications.ShowError(_errorMessage);
+            Notifications.ShowError("Failed to connect to server.");
         }
         finally
         {

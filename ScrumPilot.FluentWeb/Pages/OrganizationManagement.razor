@@ -85,6 +85,10 @@
                     {
                         <p class="sp-muted">Initial owner user ID: your authenticated account</p>
                     }
+                    @if (!string.IsNullOrWhiteSpace(_createError))
+                    {
+                        <FluentMessageBar Intent="MessageBarIntent.Error">@_createError</FluentMessageBar>
+                    }
                     <FluentButton Appearance="ButtonAppearance.Primary" OnClick="CreateAsync">Create organization</FluentButton>
                 </aside>
             }
@@ -101,39 +105,37 @@
     }
     else if (_selected is not null)
     {
-        <div class="organization-management-workspace">
-            <div class="organization-management-primary">
-                <div class="organization-management-heading">
-                    <span class="organization-management-step">1</span>
-                    <div>
-                        <h2>Organization and members</h2>
-                        <p>Review organization details and manage membership.</p>
+        <OrganizationDetails Organization="_selected" OrganizationChanged="UpdateSelected" />
+        <section class="organization-management-membership" aria-label="Organization membership and project access">
+            <FluentTabs>
+                <FluentTab Header="Members">
+                    <OrganizationMembers OrganizationId="_selected.OrganizationId" CanManage="@(_selected.Role == OrganizationRole.Owner)" />
+                </FluentTab>
+                <FluentTab Header="Project access">
+                    <div class="organization-project-access">
+                        <FluentMessageBar Intent="MessageBarIntent.Info">Members need explicit project grants. After backup recovery, member grants must be reviewed and reissued before work access is restored.</FluentMessageBar>
+                        @if (_projects.Count == 0)
+                        {
+                            <AppEmptyState Title="No projects" Message="This organization has no projects to manage access for." Icon="@(new Icons.Regular.Size24.Folder())" />
+                        }
+                        else
+                        {
+                            <FluentTabs>
+                                @foreach (var project in _projects)
+                                {
+                                    <FluentTab Header="@project.ProjectName">
+                                        <ProjectAccessEditor @key="project.ProjectId" ProjectId="project.ProjectId" CanManage="@(_selected.Role == OrganizationRole.Owner)" />
+                                    </FluentTab>
+                                }
+                            </FluentTabs>
+                        }
                     </div>
-                </div>
-                <OrganizationDetails Organization="_selected" OrganizationChanged="UpdateSelected" />
-                <OrganizationMembers OrganizationId="_selected.OrganizationId" CanManage="@(_selected.Role == OrganizationRole.Owner)" />
-            </div>
-            <aside class="organization-management-sidebar">
-                <div class="organization-management-heading">
-                    <span class="organization-management-step">2</span>
-                    <div>
-                        <h2>Project access and lifecycle</h2>
-                        <p>Review grants and organization-level lifecycle actions.</p>
-                    </div>
-                </div>
-                <FluentMessageBar Intent="MessageBarIntent.Info">Members need explicit project grants. After backup recovery, member grants must be reviewed and reissued before work access is restored.</FluentMessageBar>
-                @foreach (var project in _projects)
-                {
-                    <FluentCard Class="project-access-card">
-                        <FluentText Tag="TextTag.H2" Size="TextSize.Size500" Weight="TextWeight.Semibold">@project.ProjectName access</FluentText>
-                        <ProjectAccessEditor ProjectId="project.ProjectId" CanManage="@(_selected.Role == OrganizationRole.Owner)" />
-                    </FluentCard>
-                }
-                <div class="organization-management-danger-zone">
-                    <OrganizationDangerZone Organization="_selected" Changed="ReloadAsync" />
-                </div>
-            </aside>
-        </div>
+                </FluentTab>
+            </FluentTabs>
+        </section>
+        <section class="organization-management-lifecycle" aria-label="Organization lifecycle">
+            <OrganizationDangerZone Organization="_selected" Changed="ReloadAsync" />
+        </section>
     }
 
     @if (_deletedOrganizations.Count > 0)
@@ -166,6 +168,7 @@
     private List<UserSummaryDto> _ownerResults = [];
     private string _newName = string.Empty;
     private string? _error;
+    private string? _createError;
     private string? _searchFeedback;
     private CancellationTokenSource? _cancellation;
     private bool _disposed;
@@ -238,7 +241,6 @@
         {
             Logger.LogError(ex, "Unable to load organization management");
             _error = "Unable to load organization management.";
-            Notifications.ShowError(_error);
         }
     }
 
@@ -294,7 +296,7 @@
                 if (_disposed || cancellation != _cancellation) return;
                 if (!response.IsSuccessStatusCode)
                 {
-                    _error = "Unable to retry organization provisioning.";
+                    Notifications.ShowError("Unable to retry organization provisioning.");
                     return;
                 }
                 await ReloadAsync();
@@ -302,7 +304,7 @@
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
             catch (HttpRequestException)
             {
-                if (!_disposed && cancellation == _cancellation) _error = "Unable to retry organization provisioning.";
+                if (!_disposed && cancellation == _cancellation) Notifications.ShowError("Unable to retry organization provisioning.");
             }
         }
 
@@ -310,17 +312,17 @@
 
     private async Task CreateAsync()
     {
-        _error = null;
+        _createError = null;
         var ownerId = _useCurrentUser ? _currentUserId : _initialOwnerId.Trim();
         if (string.IsNullOrWhiteSpace(_newName) || string.IsNullOrWhiteSpace(ownerId))
         {
-            _error = "Organization name and initial owner are required.";
+            _createError = "Organization name and initial owner are required.";
             return;
         }
         try
         {
             var response = await Http.PostAsJsonAsync("api/organizations", new CreateOrganizationRequest(_newName.Trim(), ownerId));
-            if (!response.IsSuccessStatusCode) { _error = "Unable to create the organization."; return; }
+            if (!response.IsSuccessStatusCode) { Notifications.ShowError("Unable to create the organization."); return; }
             _newName = string.Empty;
             Notifications.ShowSuccess("Organization created.");
             await ReloadAsync();
@@ -328,7 +330,7 @@
         catch (Exception ex)
         {
             Logger.LogError(ex, "Unable to create organization");
-            _error = "Unable to create the organization.";
+            Notifications.ShowError("Unable to create the organization.");
         }
     }
 
@@ -350,7 +352,7 @@
         {
             Logger.LogError(ex, "Unable to search users");
             _ownerResults = [];
-            _searchFeedback = "Unable to search users.";
+            Notifications.ShowError("Unable to search users.");
         }
     }
 

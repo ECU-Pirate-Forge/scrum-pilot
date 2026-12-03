@@ -3,6 +3,7 @@ using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.FluentUI.AspNetCore.Components;
+using NSubstitute;
 using ScrumPilot.Client;
 using ScrumPilot.FluentWeb.Pages;
 using ScrumPilot.FluentWeb.Services;
@@ -24,6 +25,7 @@ public sealed class LoginTests : FluentFrontendTestBase
         context.Services.AddFluentUIComponents();
         context.Services.AddLogging();
         context.Services.AddScoped<IAuthService>(_ => auth);
+        context.Services.AddScoped<IAppNotificationService>(_ => NSubstitute.Substitute.For<IAppNotificationService>());
         context.Renderer.SetRendererInfo(new RendererInfo("WebAssembly", true));
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         var navigation = context.Services.GetRequiredService<NavigationManager>();
@@ -42,10 +44,12 @@ public sealed class LoginTests : FluentFrontendTestBase
     [Fact]
     public async Task Failed_login_shows_error()
     {
+        var notifications = NSubstitute.Substitute.For<IAppNotificationService>();
         using var context = new BunitContext();
         context.Services.AddFluentUIComponents();
         context.Services.AddLogging();
         context.Services.AddScoped<IAuthService>(_ => _auth);
+        context.Services.AddScoped<IAppNotificationService>(_ => notifications);
         context.Renderer.SetRendererInfo(new RendererInfo("WebAssembly", true));
         context.JSInterop.Mode = JSRuntimeMode.Loose;
 
@@ -57,7 +61,8 @@ public sealed class LoginTests : FluentFrontendTestBase
 
         cut.WaitForAssertion(() =>
         {
-            Assert.Contains("Invalid username or password.", cut.Markup);
+            Assert.DoesNotContain("Invalid username or password.", cut.Markup);
+            notifications.Received(1).ShowError("Invalid username or password.");
             Assert.Equal("captain", _auth.LastRequest?.UserName);
             Assert.Equal("wrong", _auth.LastRequest?.Password);
         });
@@ -71,6 +76,7 @@ public sealed class LoginTests : FluentFrontendTestBase
         context.Services.AddFluentUIComponents();
         context.Services.AddLogging();
         context.Services.AddScoped<IAuthService>(_ => auth);
+        context.Services.AddScoped<IAppNotificationService>(_ => NSubstitute.Substitute.For<IAppNotificationService>());
         context.Renderer.SetRendererInfo(new RendererInfo("WebAssembly", true));
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         var navigation = context.Services.GetRequiredService<NavigationManager>();
@@ -102,6 +108,7 @@ public sealed class LoginTests : FluentFrontendTestBase
         context.Services.AddFluentUIComponents();
         context.Services.AddLogging();
         context.Services.AddScoped<IAuthService>(_ => auth);
+        context.Services.AddScoped<IAppNotificationService>(_ => NSubstitute.Substitute.For<IAppNotificationService>());
         context.Renderer.SetRendererInfo(new RendererInfo("WebAssembly", true));
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         var navigation = context.Services.GetRequiredService<NavigationManager>();

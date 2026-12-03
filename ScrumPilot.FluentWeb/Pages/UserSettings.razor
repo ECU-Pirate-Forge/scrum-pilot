@@ -4,6 +4,7 @@
 @inject ProjectStateService ProjectState
 @inject AppThemeService Theme
 @inject NavigationManager Navigation
+@inject IAppNotificationService Notifications
 @inject ILogger<UserSettings> Logger
 
 <PageTitle>User Settings</PageTitle>
@@ -28,11 +29,6 @@ else
                 {
                     <FluentMessageBar Intent="MessageBarIntent.Error">@_passwordError</FluentMessageBar>
                 }
-                @if (_passwordSuccess)
-                {
-                    <FluentMessageBar Intent="MessageBarIntent.Success">Password changed successfully.</FluentMessageBar>
-                }
-
                 <div>
                     <FluentButton Appearance="ButtonAppearance.Primary" Loading="@_savingPassword" Disabled="@_savingPassword" OnClick="SavePasswordAsync" IconStart="@(new Icons.Regular.Size20.Save())">
                         Update Password
@@ -87,11 +83,6 @@ else
                 {
                     <FluentMessageBar Intent="MessageBarIntent.Error">@_settingsError</FluentMessageBar>
                 }
-                @if (_settingsSuccess)
-                {
-                    <FluentMessageBar Intent="MessageBarIntent.Success">Settings saved successfully.</FluentMessageBar>
-                }
-
                 <div>
                     <FluentButton Appearance="ButtonAppearance.Primary" Loading="@_savingSettings" Disabled="@_savingSettings" OnClick="SaveSettingsAsync" IconStart="@(new Icons.Regular.Size20.Save())">
                         Save Preferences
@@ -123,11 +114,9 @@ else
     private string _confirmPassword = string.Empty;
     private bool _savingPassword;
     private string? _passwordError;
-    private bool _passwordSuccess;
 
     private bool _savingSettings;
     private string? _settingsError;
-    private bool _settingsSuccess;
     private CancellationTokenSource? _projectLoadCts;
     private long _projectLoadGeneration;
 
@@ -190,7 +179,6 @@ else
     {
         _settings.UiPreference = preference;
         _settingsError = null;
-        _settingsSuccess = false;
         await Theme.ApplyAsync(preference);
     }
 
@@ -205,7 +193,6 @@ else
         _projects = [];
         RefreshProjectOptions();
         _settingsError = null;
-        _settingsSuccess = false;
 
         if (!organizationId.HasValue)
             return;
@@ -254,7 +241,6 @@ else
     private async Task SavePasswordAsync()
     {
         _passwordError = null;
-        _passwordSuccess = false;
 
         if (string.IsNullOrWhiteSpace(_currentPassword) || string.IsNullOrWhiteSpace(_newPassword) || string.IsNullOrWhiteSpace(_confirmPassword))
         {
@@ -278,7 +264,7 @@ else
 
             if (response.IsSuccessStatusCode)
             {
-                _passwordSuccess = true;
+                Notifications.ShowSuccess("Password changed successfully.");
                 _currentPassword = string.Empty;
                 _newPassword = string.Empty;
                 _confirmPassword = string.Empty;
@@ -286,13 +272,13 @@ else
             else
             {
                 var body = await response.Content.ReadFromJsonAsync<ErrorResponse>();
-                _passwordError = body?.Errors?.FirstOrDefault() ?? "Failed to change password.";
+                Notifications.ShowError(body?.Errors?.FirstOrDefault() ?? "Failed to change password.");
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or NotSupportedException or System.Text.Json.JsonException)
         {
             Logger.LogWarning(ex, "Failed to change password");
-            _passwordError = "An error occurred. Please try again.";
+            Notifications.ShowError("An error occurred. Please try again.");
         }
         finally
         {
@@ -303,7 +289,6 @@ else
     private async Task SaveSettingsAsync()
     {
         _settingsError = null;
-        _settingsSuccess = false;
         _savingSettings = true;
         var attemptedPreference = _settings.UiPreference;
 
@@ -312,7 +297,7 @@ else
             var response = await Http.PutAsJsonAsync("api/user/settings", _settings);
             if (response.IsSuccessStatusCode)
             {
-                _settingsSuccess = true;
+                Notifications.ShowSuccess("Settings saved successfully.");
                 _persistedPreference = attemptedPreference;
                 await Theme.ApplyAsync(attemptedPreference);
 
@@ -320,14 +305,14 @@ else
             else
             {
                 var body = await response.Content.ReadFromJsonAsync<ErrorResponse>();
-                _settingsError = body?.Errors?.FirstOrDefault() ?? "Failed to save settings.";
+                Notifications.ShowError(body?.Errors?.FirstOrDefault() ?? "Failed to save settings.");
                 await RollBackThemeAsync();
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or NotSupportedException or System.Text.Json.JsonException)
         {
             Logger.LogWarning(ex, "Failed to save user settings");
-            _settingsError = "An error occurred. Please try again.";
+            Notifications.ShowError("An error occurred. Please try again.");
             await RollBackThemeAsync();
         }
         finally

@@ -255,7 +255,6 @@
             if (!Scope.IsCurrent) return;
             Logger.LogError(ex, "Failed to load scrum board PBIs for project {ProjectId}", _selectedProjectId);
             _errorMessage = "Unable to load PBIs from the server.";
-            Notifications.ShowError(_errorMessage);
         }
         finally
         {
@@ -356,6 +355,7 @@
         try
         {
             var response = await Http.PutAsJsonAsync("api/Pbi", item);
+            if (!Scope.IsCurrent) return;
             if (!response.IsSuccessStatusCode)
             {
                 throw new HttpRequestException($"Update failed with HTTP {(int)response.StatusCode}.");
@@ -373,11 +373,11 @@
         }
         catch (Exception ex)
         {
+            if (!Scope.IsCurrent) return;
             Logger.LogError(ex, "Failed to move PBI {PbiId} from {OriginalStatus} to {NewStatus}", item.PbiId, originalStatus, newStatus);
             item.Status = originalStatus;
             item.LastUpdated = originalLastUpdated;
-            _errorMessage = "Could not save the status change. The card was returned to its previous column.";
-            Notifications.ShowError(_errorMessage, "Move failed");
+            Notifications.ShowError("Could not save the status change. The card was returned to its previous column.", "Move failed");
         }
     }
 
@@ -425,8 +425,7 @@
                 task.PbiId, originalStatus, newStatus);
             task.Status = originalStatus;
             task.LastUpdated = originalLastUpdated;
-            _errorMessage = "Could not save the task completion change.";
-            Notifications.ShowError(_errorMessage, "Task update failed");
+            Notifications.ShowError("Could not save the task completion change.", "Task update failed");
             StateHasChanged();
         }
     }

@@ -61,11 +61,21 @@
         {
             using var response = await Http.PutAsJsonAsync($"api/projects/{ProjectId}/repository",
                 new ConfigureProjectRepositoryRequest(_repositoryId, _installationId, _owner, _name, _branch, _version));
-            if (!response.IsSuccessStatusCode) { _error = await Http.ReadAsStringAsync(response.Content); return; }
-            await LoadAsync(); await OnSaved.InvokeAsync();
+            if (!response.IsSuccessStatusCode)
+            {
+                var message = await Http.ReadAsStringAsync(response.Content);
+                if (Scope.IsCurrent) AppNotifications.ShowError(string.IsNullOrWhiteSpace(message) ? "Unable to verify repository access." : message);
+                return;
+            }
+            await LoadAsync();
+            if (Scope.IsCurrent)
+            {
+                AppNotifications.ShowSuccess("Repository settings saved.");
+                await OnSaved.InvokeAsync();
+            }
         }
         catch (OperationCanceledException) when (!Scope.IsCurrent) { }
-        catch (HttpRequestException ex) { if (!Scope.IsCurrent) return; Logger.LogWarning(ex, "Repository settings save failed"); _error = "Unable to verify repository access."; }
+        catch (HttpRequestException ex) { if (!Scope.IsCurrent) return; Logger.LogWarning(ex, "Repository settings save failed"); AppNotifications.ShowError("Unable to verify repository access."); }
         finally { _saving = false; }
     }
 }
