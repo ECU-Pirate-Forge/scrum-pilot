@@ -5,9 +5,7 @@
 @inject Microsoft.Extensions.Options.IOptions<FeatureOptions> Features
 
 <section class="sprint-dependencies" aria-label="Sprint dependencies">
-    <p>Revision @Graph.Revision. Arrows run from prerequisite to dependent.
-        @if (Features.Value.GitHubIntegration) { <span>Ready does not mean approved file scope.</span> }
-    </p>
+    @if (Features.Value.GitHubIntegration) { <p>Ready does not mean approved file scope.</p> }
     <label>State filter
         <select @bind="_filter">
             <option value="">All states</option>

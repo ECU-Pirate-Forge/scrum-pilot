@@ -30,7 +30,10 @@
     {
         @if (_graph is not null)
         {
-            <p role="status">@WorkClient.Status</p>
+            @if (WorkClient.Status != "Live updates connected; periodic reconciliation enabled")
+            {
+                <p role="status">@WorkClient.Status</p>
+            }
             <SprintDependencyView @key="(Scope.OrganizationId, _graph.ProjectId, _graph.SprintId)" CapturedWork="Scope" Graph="_graph" OnChanged="RefreshAsync" />
         }
     }

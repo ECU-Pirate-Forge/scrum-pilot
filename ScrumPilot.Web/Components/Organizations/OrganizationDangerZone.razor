@@ -5,20 +5,20 @@
     @if (!Organization.IsDeleted)
     {
         <MudCheckBox @bind-Value="ConfirmLeaveValue" Label="Confirm leaving this organization" />
-        <MudButton data-action="leave" Color="Color.Error" Disabled="@(_busy || !_confirmLeave || _leaveOrganizationId != Organization.OrganizationId)" OnClick="LeaveAsync">Leave organization</MudButton>
+        <MudButton Class="ma-2" data-action="leave" Variant="Variant.Filled" Color="Color.Error" Disabled="@(_busy || !_confirmLeave || _leaveOrganizationId != Organization.OrganizationId)" OnClick="LeaveAsync">Leave organization</MudButton>
     }
     @if (Organization.Role == OrganizationRole.Owner && !Organization.IsDeleted)
     {
         <MudCheckBox @bind-Value="ConfirmDeleteValue" Label="Confirm deleting this organization" />
-        <MudButton data-action="delete" Color="Color.Error" Disabled="@(_busy || !_confirmDelete || _deleteOrganizationId != Organization.OrganizationId)" OnClick="DeleteAsync">Delete organization</MudButton>
+        <MudButton Class="ma-2" data-action="delete" Variant="Variant.Filled" Color="Color.Error" Disabled="@(_busy || !_confirmDelete || _deleteOrganizationId != Organization.OrganizationId)" OnClick="DeleteAsync">Delete organization</MudButton>
     }
     @if (Organization.IsDeleted && Organization.Role == OrganizationRole.Owner)
     {
-        <MudButton data-action="restore" Disabled="_busy" OnClick="RestoreAsync">Restore organization</MudButton>
+        <MudButton Class="ma-2" data-action="restore" Disabled="_busy" OnClick="RestoreAsync">Restore organization</MudButton>
     }
     @if (Organization.IsDeleted && CanPurge)
     {
-        <MudButton data-action="purge" Color="Color.Error" Disabled="_busy" OnClick="PurgeAsync">Permanently purge organization</MudButton>
+        <MudButton Class="ma-2" data-action="purge" Variant="Variant.Filled" Color="Color.Error" Disabled="_busy" OnClick="PurgeAsync">Permanently purge organization</MudButton>
     }
     @if (!string.IsNullOrWhiteSpace(_error)) { <MudAlert Severity="Severity.Error" Class="mt-2">@_error</MudAlert> }
 </MudPaper>

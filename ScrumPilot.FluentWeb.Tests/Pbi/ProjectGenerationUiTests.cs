@@ -15,6 +15,31 @@ namespace ScrumPilot.FluentWeb.Tests.Pbi;
 public sealed class ProjectGenerationUiTests : FluentFrontendTestBase
 {
     [Fact]
+    public async Task Saved_problem_statements_are_ordered_by_descending_project_number_including_new_items()
+    {
+        using var scope = new WorkScope(Http.CreateClient(), 2, 17);
+        Http.OnGetJson("api/organizations/2/projects/17/problem-statements", new[]
+        {
+            new ProblemStatement { ProblemStatementId = 11, ProjectNumber = 1, Title = "First", Text = "First" },
+            new ProblemStatement { ProblemStatementId = 22, ProjectNumber = 3, Title = "Third", Text = "Third" },
+            new ProblemStatement { ProblemStatementId = 33, ProjectNumber = 2, Title = "Second", Text = "Second" }
+        });
+        Http.OnGetJson("api/organizations/2/projects/17/story-generation", Array.Empty<ProjectStoryRunResult>());
+        Http.On(HttpMethod.Post, "api/organizations/2/projects/17/problem-statements", (_, _) =>
+            MockHttpHandler.Json(new ProblemStatement { ProblemStatementId = 44, ProjectNumber = 4, Title = "Fourth", Text = "Fourth" }));
+        using var cut = Render<ProjectStoryGenerationPanel>(p => p.Add(c => c.ProjectId, 17).Add(c => c.CapturedWork, scope));
+        cut.WaitForAssertion(() => Assert.Equal(
+            ["Problem #3", "Problem #2", "Problem #1"],
+            cut.FindAll(".project-generation-source legend").Select(element => element.TextContent.Trim())));
+        cut.Find(".project-generation-add input").Change("Fourth");
+        cut.Find(".project-generation-add textarea").Change("Fourth");
+        await cut.FindAll("fluent-button").Single(button => button.TextContent.Contains("Save problem statement")).ClickAsync(new());
+        cut.WaitForAssertion(() => Assert.Equal(
+            ["Problem #4", "Problem #3", "Problem #2", "Problem #1"],
+            cut.FindAll(".project-generation-source legend").Select(element => element.TextContent.Trim())));
+    }
+
+    [Fact]
     public void StoryRunsShowSpecificAndLegacyFailureMessages()
     {
         using var client = Http.CreateClient();

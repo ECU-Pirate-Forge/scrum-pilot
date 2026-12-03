@@ -34,7 +34,7 @@ else
                 </div>
             </div>
             <label>Source story or bug
-                        <select value="@_sourcePbiId" @onchange="OnSourcePbiChanged">
+                <select value="@_sourcePbiId" @onchange="OnSourcePbiChanged" disabled="@_busy">
                     <option value="0">Select a committed story or bug</option>
                     @foreach (var source in EligibleSources)
                     {
@@ -98,8 +98,10 @@ else
                         <textarea rows="16" @bind="proposal.Json" spellcheck="false" aria-label="@($"Proposal {proposal.Key}")"></textarea>
                         <FluentButton OnClick="@(() => CopyAsync(proposal.Json))">Copy @proposal.Key</FluentButton>
                     }
-                    <label><input type="checkbox" @bind="_asDraft" /> Save accepted work as drafts</label>
-                    <FluentButton OnClick="AcceptCreatedTasksAsync" Disabled="_busy">Save selected task proposals</FluentButton>
+                    <div class="task-proposal-actions">
+                        <FluentButton OnClick="@(() => AcceptCreatedTasksAsync(true))" Disabled="@(_busy || !_creationProposals.Any(proposal => proposal.Selected))">Save selected task proposals as drafts</FluentButton>
+                        <FluentButton Appearance="ButtonAppearance.Primary" OnClick="@(() => AcceptCreatedTasksAsync(false))" Disabled="@(_busy || !_creationProposals.Any(proposal => proposal.Selected))">Approve selected tasks</FluentButton>
+                    </div>
                 }
             </section>
             <section aria-label="Tasks associated with selected work item">
@@ -167,14 +169,17 @@ else
             @if (_githubPreview is not null)
             {
                 <h3>Review repository-bound task proposals</h3>
+                <p>Approving tasks adds them to work; repository file scope still requires separate Owner approval.</p>
                 @foreach (var proposal in _githubProposals)
                 {
                     <label><input type="checkbox" @bind="proposal.Selected" /> Accept @proposal.Key</label>
                     <textarea rows="20" @bind="proposal.Json" spellcheck="false" aria-label="@($"Proposal {proposal.Key}")"></textarea>
                     <FluentButton OnClick="@(() => CopyAsync(proposal.Json))">Copy @proposal.Key</FluentButton>
                 }
-                <label><input type="checkbox" @bind="_asDraft" /> Save as draft work</label>
-                <FluentButton OnClick="AcceptAsync" Disabled="_busy">Save selected repository-bound task proposals</FluentButton>
+                <div class="task-proposal-actions">
+                    <FluentButton OnClick="@(() => AcceptAsync(true))" Disabled="@(_busy || !_githubProposals.Any(proposal => proposal.Selected))">Save selected repository-bound task proposals as drafts</FluentButton>
+                    <FluentButton Appearance="ButtonAppearance.Primary" OnClick="@(() => AcceptAsync(false))" Disabled="@(_busy || !_githubProposals.Any(proposal => proposal.Selected))">Approve selected repository-bound tasks</FluentButton>
+                </div>
             }
         </section>
         </div>
@@ -202,7 +207,7 @@ else
     private TaskGenerationPreviewDto? _githubPreview;
     private TaskCreationPreviewDto? _creationPreview;
     private string _branch = "main", _sourcePaths = "", _error = "", _notice = "";
-    private bool _busy, _asDraft = true, _githubEnabled;
+    private bool _busy, _githubEnabled;
     private long _loadGeneration;
     private IEnumerable<ProductBacklogItem> EligibleSources => _items.Where(item =>
         (item.Type is PbiType.Story or PbiType.Bug) && !item.IsDraft && item.Status != PbiStatus.Done);
@@ -247,7 +252,6 @@ else
                 if (SelectedPbiId.HasValue && EligibleSources.Any(item => item.PbiId == SelectedPbiId.Value))
                 {
                     _sourcePbiId = SelectedPbiId.Value;
-                    PreselectManualPrerequisite(_sourcePbiId);
                 }
                 else if (!EligibleSources.Any(item => item.PbiId == _sourcePbiId))
                     _sourcePbiId = 0;
@@ -276,19 +280,13 @@ else
 
     private void OnSourcePbiChanged(ChangeEventArgs args)
     {
-        if (int.TryParse(args.Value?.ToString(), out var pbiId))
+        if (int.TryParse(args.Value?.ToString(), out var pbiId) && pbiId != _sourcePbiId)
         {
             _sourcePbiId = pbiId;
-            PreselectManualPrerequisite(pbiId);
+            _manualPrerequisiteIds = [];
+            _creationPreview = null;
+            _creationProposals.Clear();
         }
-    }
-
-    private void PreselectManualPrerequisite(int parentPbiId)
-    {
-        var tasks = ChildTasks(parentPbiId).ToArray();
-        _manualPrerequisiteIds = tasks.Length == 0
-            ? []
-            : [tasks[^1].PbiId];
     }
 
     private void ToggleManualPrerequisite(int taskId, ChangeEventArgs args)
@@ -316,7 +314,7 @@ else
         if (!response.IsSuccessStatusCode) { _error = await Http.ReadAsStringAsync(response.Content); return; }
         _manualTitle = "";
         _manualDescription = "";
-        PreselectManualPrerequisite(_sourcePbiId);
+        _manualPrerequisiteIds = [];
         await LoadAsync();
     });
 
@@ -327,24 +325,25 @@ else
             new GenerateTaskCreationPreviewRequest([_sourcePbiId], Guid.NewGuid().ToString("N"), replaceGeneratedTasks));
         if (!response.IsSuccessStatusCode) { _error = await Http.ReadAsStringAsync(response.Content); return; }
         _creationPreview = await Http.ReadFromJsonAsync<TaskCreationPreviewDto>(response.Content);
+        _manualPrerequisiteIds = [];
         _creationProposals.Clear();
         foreach (var task in _creationPreview?.Tasks ?? [])
             _creationProposals.Add(new(task.Key, JsonSerializer.Serialize(task, EditorJson)));
     });
 
-    private async Task AcceptCreatedTasksAsync() => await ExecuteAsync(async () =>
+    private async Task AcceptCreatedTasksAsync(bool asDraft) => await ExecuteAsync(async () =>
     {
-        if (_creationPreview is null) return;
+        if (_creationPreview is null || !_creationProposals.Any(proposal => proposal.Selected)) return;
         var tasks = _creationProposals.Where(proposal => proposal.Selected)
             .Select(proposal => JsonSerializer.Deserialize<TaskCreationProposalDto>(proposal.Json, EditorJson)
                 ?? throw new JsonException()).ToArray();
         using var response = await Http.PostAsJsonAsync(
             $"api/projects/{ProjectId}/task-creation/accept",
-            new AcceptTaskCreationProposalsRequest(_creationPreview.GenerationRunId, tasks, _asDraft));
+            new AcceptTaskCreationProposalsRequest(_creationPreview.GenerationRunId, tasks, asDraft));
         if (!response.IsSuccessStatusCode) { _error = await Http.ReadAsStringAsync(response.Content); return; }
         _creationPreview = null;
         _creationProposals.Clear();
-        _asDraft = true;
+        _manualPrerequisiteIds = [];
         await LoadAsync();
     });
 
@@ -382,15 +381,15 @@ else
             _githubProposals.Add(new(task.Key, JsonSerializer.Serialize(task, EditorJson)));
     });
 
-    private async Task AcceptAsync() => await ExecuteAsync(async () =>
+    private async Task AcceptAsync(bool asDraft) => await ExecuteAsync(async () =>
     {
-        if (_githubPreview is null) return;
+        if (_githubPreview is null || !_githubProposals.Any(proposal => proposal.Selected)) return;
         var project = ProjectId;
         var tasks = _githubProposals.Where(proposal => proposal.Selected)
             .Select(proposal => JsonSerializer.Deserialize<TaskProposalDto>(proposal.Json, EditorJson)
                 ?? throw new JsonException()).ToArray();
         using var response = await Http.PostAsJsonAsync($"api/projects/{project}/task-generation/accept",
-            new AcceptTaskProposalsRequest(_githubPreview.GenerationRunId, tasks, _asDraft));
+            new AcceptTaskProposalsRequest(_githubPreview.GenerationRunId, tasks, asDraft));
         if (!response.IsSuccessStatusCode) { _error = await Http.ReadAsStringAsync(response.Content); return; }
         _githubPreview = null;
         _githubProposals.Clear();
@@ -436,14 +435,14 @@ else
     {
         public string Key { get; } = key;
         public string Json { get; set; } = json;
-        public bool Selected { get; set; } = true;
+        public bool Selected { get; set; }
     }
 
     private sealed class TaskCreationProposalEditor(string key, string json)
     {
         public string Key { get; } = key;
         public string Json { get; set; } = json;
-        public bool Selected { get; set; } = true;
+        public bool Selected { get; set; }
     }
 
     private sealed record FeatureSettings(bool GitHubIntegrationEnabled);

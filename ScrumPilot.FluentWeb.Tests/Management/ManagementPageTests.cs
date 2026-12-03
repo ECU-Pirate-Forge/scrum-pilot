@@ -304,6 +304,7 @@ public class ManagementPageTests : FluentFrontendTestBase
         using var declined = Render<OrganizationDangerZone>(parameters => parameters
             .Add(p => p.Organization, organization)
             .Add(p => p.ConfirmAsync, ConfirmAsync));
+        Assert.Equal(2, declined.FindAll(".danger-zone-actions .danger-action").Count);
         declined.Find("fluent-button[data-action='delete']").Click();
         Assert.Empty(Http.RequestsTo(HttpMethod.Delete, "api/organizations/7"));
         Assert.True(_lastDestructive);

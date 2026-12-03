@@ -5,22 +5,24 @@
 
 <FluentCard Class="danger-zone">
     <FluentText Tag="TextTag.H2" Size="TextSize.Size500" Weight="TextWeight.Semibold">Danger zone</FluentText>
-    @if (!Organization.IsDeleted)
-    {
-        <FluentButton data-action="leave" Appearance="ButtonAppearance.Outline" Disabled="@_busy" OnClick="LeaveAsync">Leave organization</FluentButton>
-    }
-    @if (Organization.Role == OrganizationRole.Owner && !Organization.IsDeleted)
-    {
-        <FluentButton data-action="delete" Appearance="ButtonAppearance.Outline" Disabled="@_busy" OnClick="DeleteAsync">Delete organization</FluentButton>
-    }
-    @if (Organization.IsDeleted && Organization.Role == OrganizationRole.Owner)
-    {
-        <FluentButton data-action="restore" Appearance="ButtonAppearance.Outline" Disabled="@_busy" OnClick="RestoreAsync">Restore organization</FluentButton>
-    }
-    @if (Organization.IsDeleted && CanPurge)
-    {
-        <FluentButton data-action="purge" Appearance="ButtonAppearance.Outline" Disabled="@_busy" OnClick="PurgeAsync">Permanently purge organization</FluentButton>
-    }
+    <div class="danger-zone-actions">
+        @if (!Organization.IsDeleted)
+        {
+            <FluentButton Class="danger-action" data-action="leave" Appearance="ButtonAppearance.Outline" Disabled="@_busy" OnClick="LeaveAsync">Leave organization</FluentButton>
+        }
+        @if (Organization.Role == OrganizationRole.Owner && !Organization.IsDeleted)
+        {
+            <FluentButton Class="danger-action" data-action="delete" Appearance="ButtonAppearance.Outline" Disabled="@_busy" OnClick="DeleteAsync">Delete organization</FluentButton>
+        }
+        @if (Organization.IsDeleted && Organization.Role == OrganizationRole.Owner)
+        {
+            <FluentButton data-action="restore" Appearance="ButtonAppearance.Outline" Disabled="@_busy" OnClick="RestoreAsync">Restore organization</FluentButton>
+        }
+        @if (Organization.IsDeleted && CanPurge)
+        {
+            <FluentButton Class="danger-action" data-action="purge" Appearance="ButtonAppearance.Outline" Disabled="@_busy" OnClick="PurgeAsync">Permanently purge organization</FluentButton>
+        }
+    </div>
     @if (!string.IsNullOrWhiteSpace(_error))
     {
         <FluentMessageBar Intent="MessageBarIntent.Error">@_error</FluentMessageBar>

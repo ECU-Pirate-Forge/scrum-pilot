@@ -26,19 +26,27 @@ public sealed class PlanningTenancyTests : FluentFrontendTestBase
         Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<FeatureOptions>>().Value.GitHubIntegration = enabled;
         using var menu = Render<NavMenu>();
         Assert.Contains("task-planning", menu.Markup);
+        Assert.Contains("Projects", menu.Markup);
+        Assert.Contains("Organization", menu.Markup);
+        Assert.DoesNotContain("Manage Project", menu.Markup);
+        Assert.DoesNotContain("Manage Organization", menu.Markup);
     }
 
-    [Fact]
-    public async Task Disabled_github_allows_task_preview_for_a_selected_story()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Task_preview_starts_unchecked_and_accepts_selected_tasks_as_drafts_or_approved(bool asDraft)
     {
         Http.OnGetJson("api/features", new { GitHubIntegrationEnabled = false });
         Http.OnGetJson("api/organizations/2/Pbi/getAllPbis", new[]
         {
-            new ProductBacklogItem { PbiId = 5, ProjectId = 17, Title = "Scoped story", Type = PbiType.Story }
+            new ProductBacklogItem { PbiId = 5, ProjectId = 17, Title = "Scoped story", Type = PbiType.Story },
+            new ProductBacklogItem { PbiId = 9, ProjectId = 17, Title = "Existing task", Type = PbiType.Task, ParentStoryId = 5 }
         });
         Http.On(HttpMethod.Post, "api/organizations/2/projects/17/task-creation/preview", (_, _) =>
-            MockHttpHandler.Json(new TaskCreationPreviewDto(7, 
-                [new("task-1", 5, "Draft task", "Implement it", [], [], 1, "story")])));
+            MockHttpHandler.Json(new TaskCreationPreviewDto(7,
+                [new("task-1", 5, "First task", "Implement it", [], [], 1, "story"),
+                 new("task-2", 5, "Second task", "Implement it", [], [], 1, "story")])));
         Http.On(HttpMethod.Post, "api/organizations/2/projects/17/task-creation/accept", (_, _) =>
             MockHttpHandler.Json(Array.Empty<ProductBacklogItem>()));
         using var client = Http.CreateClient();
@@ -49,19 +57,32 @@ public sealed class PlanningTenancyTests : FluentFrontendTestBase
         Assert.Contains("task-planning-workspace", page.Markup);
         Assert.Contains("task-planning-source-column", page.Markup);
         Assert.Contains("task-planning-sidebar", page.Markup);
-        await page.FindAll("fluent-button").Single(x => x.TextContent.Contains("Generate task preview")).ClickAsync(new());
+        page.Find("fieldset[aria-label='Prerequisites'] input[type=checkbox]").Change(true);
+        await page.FindAll("fluent-button").Single(x => x.TextContent.Contains("Regenerate and replace generated tasks")).ClickAsync(new());
         page.WaitForAssertion(() => Assert.Contains("Review and edit proposals", page.Markup));
-        page.Find("input[type=checkbox]").Change(true);
-        await page.FindAll("fluent-button").Single(x => x.TextContent.Contains("Save selected task proposals")).ClickAsync(new());
+        Assert.False(page.Find("fieldset[aria-label='Prerequisites'] input[type=checkbox]").HasAttribute("checked"));
+        var proposals = page.FindAll("section[aria-label='Generate tasks with AI'] input[type=checkbox]");
+        Assert.Equal(2, proposals.Count);
+        Assert.All(proposals, checkbox => Assert.False(checkbox.HasAttribute("checked")));
+        var save = page.FindAll("fluent-button").Single(x => x.TextContent.Contains("Save selected task proposals"));
+        var approve = page.FindAll("fluent-button").Single(x => x.TextContent.Trim() == "Approve selected tasks");
+        Assert.True(save.HasAttribute("disabled"));
+        Assert.True(approve.HasAttribute("disabled"));
+        proposals[0].Change(true);
+        await (asDraft ? save : approve).ClickAsync(new());
         Assert.Contains(Http.Requests, request => request.Method == HttpMethod.Post
             && request.Path == "api/organizations/2/projects/17/task-creation/preview");
-        Assert.Contains(Http.Requests, request => request.Method == HttpMethod.Post
+        var request = Assert.Single(Http.Requests, request => request.Method == HttpMethod.Post
             && request.Path == "api/organizations/2/projects/17/task-creation/accept");
+        var accepted = JsonSerializer.Deserialize<AcceptTaskCreationProposalsRequest>(request.Body!,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.Equal(asDraft, accepted.AsDraft);
+        Assert.Equal("task-1", Assert.Single(accepted.Tasks).Key);
         Assert.DoesNotContain(Http.Requests, request => request.Path.Contains("/repository"));
     }
 
     [Fact]
-    public async Task Manual_task_creation_preselects_latest_child_prerequisite()
+    public async Task Manual_task_creation_requires_explicit_prerequisite_selection()
     {
         Http.OnGetJson("api/features", new { GitHubIntegrationEnabled = false });
         Http.OnGetJson("api/organizations/2/Pbi/getAllPbis", new[]
@@ -77,7 +98,8 @@ public sealed class PlanningTenancyTests : FluentFrontendTestBase
         page.Find("select").Change("5");
         page.WaitForAssertion(() => Assert.Contains("Existing task", page.Markup));
         var prerequisite = page.Find("fieldset[aria-label='Prerequisites'] input[type='checkbox']");
-        Assert.True(prerequisite.HasAttribute("checked"));
+        Assert.False(prerequisite.HasAttribute("checked"));
+        prerequisite.Change(true);
 
         page.Find("section[aria-label='Add a task manually'] input").Change("Dependent task");
         page.Find("section[aria-label='Add a task manually'] textarea").Change("Use the existing task.");
@@ -87,6 +109,41 @@ public sealed class PlanningTenancyTests : FluentFrontendTestBase
             item.Method == HttpMethod.Post &&
             item.Path == "api/organizations/2/projects/17/task-creation");
         Assert.Contains("\"existingPrerequisiteIds\":[9]", request.Body);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Repository_task_preview_requires_selection_and_supports_draft_or_direct_acceptance(bool asDraft)
+    {
+        Http.OnGetJson("api/features", new { GitHubIntegrationEnabled = true });
+        Http.OnGetJson("api/organizations/2/Pbi/getAllPbis", new[]
+        {
+            new ProductBacklogItem { PbiId = 5, ProjectId = 17, Title = "Scoped story", Type = PbiType.Story }
+        });
+        Http.OnGetJson("api/organizations/2/projects/17/repository/snapshots", Array.Empty<RepositorySnapshot>());
+        Http.OnGetJson("api/organizations/2/projects/17/repository", new ProjectRepositoryStatus(null, false, "Not configured"));
+        Http.On(HttpMethod.Post, "api/organizations/2/projects/17/task-generation/preview", (_, _) =>
+            MockHttpHandler.Json(new TaskGenerationPreviewDto(7, 3,
+                [new("task-1", 5, "Task", new TaskSpecificationContent(), [], [], [])])));
+        Http.On(HttpMethod.Post, "api/organizations/2/projects/17/task-generation/accept", (_, _) =>
+            MockHttpHandler.Json(Array.Empty<ProductBacklogItem>()));
+        using var scope = new WorkScope(Http.CreateClient(), 2, 17);
+        using var page = Render<TaskPlanning>(p => p.Add(x => x.CapturedWork, scope));
+        page.WaitForAssertion(() => Assert.Contains("Generate repository-bound task preview", page.Markup));
+        await page.FindAll("fluent-button").Single(x => x.TextContent.Contains("Generate repository-bound task preview")).ClickAsync(new());
+        var section = page.Find("section[aria-label='Legacy repository-backed task generation']");
+        var proposal = section.QuerySelectorAll("input[type=checkbox]").Last();
+        Assert.False(proposal.HasAttribute("checked"));
+        proposal.Change(true);
+        var label = asDraft ? "Save selected repository-bound task proposals as drafts" : "Approve selected repository-bound tasks";
+        await page.FindAll("fluent-button").Single(x => x.TextContent.Trim() == label).ClickAsync(new());
+        var request = Assert.Single(Http.Requests, request => request.Method == HttpMethod.Post
+            && request.Path == "api/organizations/2/projects/17/task-generation/accept");
+        var accepted = JsonSerializer.Deserialize<AcceptTaskProposalsRequest>(request.Body!,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.Equal(asDraft, accepted.AsDraft);
+        Assert.Equal("task-1", Assert.Single(accepted.Tasks).Key);
     }
 
     [Fact]

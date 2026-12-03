@@ -31,7 +31,7 @@
                 {
                     <p class="project-generation-empty">No saved problem statements yet.</p>
                 }
-                @foreach (var source in _sources)
+                @foreach (var source in _sources.OrderByDescending(source => source.ProjectNumber))
                 {
                     <fieldset class="project-generation-source" disabled="@_busy" @key="source.ProblemStatementId">
                         <legend>Problem #@source.ProjectNumber @(source.IsArchived ? "(archived)" : "")</legend>

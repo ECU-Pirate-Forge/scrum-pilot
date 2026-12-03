@@ -5,6 +5,7 @@ using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 using ScrumPilot.FluentWeb.Components.DependencyChart;
 using ScrumPilot.FluentWeb.Components.Pbi;
 using ScrumPilot.FluentWeb.Components.ScrumBoard;
@@ -237,7 +238,25 @@ public class DependencyChartPageTests : FluentFrontendTestBase
             Assert.Equal(7, chart.Instance.Graph.Revision);
             Assert.Contains("Foundation", cut.Markup);
             Assert.Contains("Dependent work", cut.Markup);
+            Assert.DoesNotContain("Arrows run from prerequisite to dependent", cut.Markup);
+            Assert.DoesNotContain("Revision 7.", cut.Markup);
         });
+    }
+
+    [Theory]
+    [InlineData("Live updates connected; periodic reconciliation enabled", false)]
+    [InlineData("Live subscription unavailable; periodic reconciliation enabled", true)]
+    public void Dependency_chart_hides_connected_status_but_retains_degraded_status(string status, bool visible)
+    {
+        Services.GetRequiredService<IProjectWorkClient>().Status.Returns(status);
+        Http.OnGetJson("api/projects/42/sprints/10/dependency-graph",
+            new DependencyGraphDto(42, 10, 7, [], [], "", []));
+        Http.OnGetJson("api/Sprint", new[] { new Sprint { SprintId = 10, ProjectId = 42, SprintTitle = "Sprint 10" } });
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/dependency-chart?sprintId=10");
+
+        using var cut = Render<DependencyChartPage>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<SprintDependencyView>()));
+        Assert.Equal(visible, cut.Markup.Contains(status, StringComparison.Ordinal));
     }
 
     [Fact]
