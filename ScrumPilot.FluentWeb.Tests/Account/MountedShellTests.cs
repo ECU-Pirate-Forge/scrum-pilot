@@ -244,6 +244,9 @@ public sealed class MountedShellTests : BunitContext
 
         Assert.Contains("PBI Planning", cut.Markup);
         Assert.Contains("Draft PBIs", cut.Markup);
+        var organizationIndex = cut.Markup.IndexOf("Manage Organization", StringComparison.Ordinal);
+        var projectIndex = cut.Markup.IndexOf("Manage Project", StringComparison.Ordinal);
+        Assert.True(organizationIndex >= 0 && organizationIndex < projectIndex);
     }
 
     [Fact]

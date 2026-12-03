@@ -94,7 +94,17 @@
 
             if (!SprintId.HasValue)
             {
-                _error = "Choose a sprint from the Scrum board before viewing its dependency graph.";
+                var sprints = await Http.GetFromJsonAsync<List<Sprint>>($"api/Sprint?projectId={EffectiveProjectId.Value}") ?? [];
+                if (_disposed || !Scope.IsCurrent || generation != _loadGeneration) return;
+                var firstOpenSprint = sprints.FirstOrDefault(sprint => sprint.IsOpen);
+                if (firstOpenSprint is null)
+                {
+                    _error = "No open sprint is available. Open or create a sprint before viewing its dependency graph.";
+                    return;
+                }
+
+                var path = OrganizationRoutes.Page(Scope.OrganizationId, "dependency-chart", EffectiveProjectId);
+                Nav.NavigateTo($"{path}{(path.Contains('?') ? "&" : "?")}sprintId={firstOpenSprint.SprintId}");
                 return;
             }
             await FetchGraphAsync();

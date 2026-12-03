@@ -52,6 +52,21 @@ public class ScrumBoardPageTests : FluentFrontendTestBase
     }
 
     [Fact]
+    public void Scrum_board_selects_the_first_open_sprint()
+    {
+        RegisterBoardData(SampleItems());
+
+        using var cut = Render<ScrumPilot.FluentWeb.Pages.ScrumBoard>();
+
+        cut.WaitForAssertion(() =>
+        {
+            var request = Assert.Single(Http.Requests,
+                item => item.Path.EndsWith("/pbi/getnondraftpbis", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains("sprintId=10", request.Query);
+        });
+    }
+
+    [Fact]
     public void Move_to_menu_sends_expected_request_and_updates_lane()
     {
         RegisterBoardData(SampleItems());
@@ -243,11 +258,34 @@ public class DependencyChartPageTests : FluentFrontendTestBase
     }
 
     [Fact]
-    public void MissingSprintRequiresExplicitSelection()
+    public void MissingOpenSprintRequiresExplicitSelection()
     {
+        Http.OnGetJson("api/Sprint", Array.Empty<Sprint>());
         using var cut = Render<DependencyChartPage>();
-        cut.WaitForAssertion(() => Assert.Contains("Choose a sprint", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("No open sprint is available", cut.Markup));
         Assert.Empty(cut.FindComponents<SprintDependencyView>());
+    }
+
+    [Fact]
+    public void DependencyChartAutomaticallySelectsFirstOpenSprint()
+    {
+        var graph = new DependencyGraphDto(42, 10, 1,
+            [new(new ProductBacklogItem { PbiId = 1, ProjectId = 42, Title = "Work" }, "Ready", false, true, false, false, [], [])],
+            [], "", []);
+        Http.OnGetJson("api/Sprint", new[]
+        {
+            new Sprint { SprintId = 10, ProjectId = 42, SprintTitle = "Open sprint", IsOpen = true },
+            new Sprint { SprintId = 11, ProjectId = 42, SprintTitle = "Later sprint", IsOpen = true }
+        });
+        Http.OnGetJson("api/projects/42/sprints/10/dependency-graph", graph);
+
+        using var cut = Render<DependencyChartPage>();
+
+        cut.WaitForAssertion(() =>
+        {
+            var chart = cut.FindComponent<SprintDependencyView>();
+            Assert.Equal(10, chart.Instance.Graph.SprintId);
+        });
     }
 
     [Theory]
