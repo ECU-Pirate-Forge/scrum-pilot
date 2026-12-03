@@ -28,7 +28,7 @@
     @if (_error.Length > 0) { <p role="alert">@_error</p> }
     @foreach (var diagnostic in Graph.Diagnostics) { <p role="alert">@diagnostic</p> }
     @if (Graph.Nodes.Length > 200) { <p>Large graph: use filters and the dependency list. No work has been omitted from readiness calculations.</p> }
-    @if (Graph.SprintId.HasValue)
+    @if (Features.Value.DependencySuggestions && Graph.SprintId.HasValue)
     {
         <DependencySuggestions CapturedWork="Scope" Graph="Graph" OnChanged="OnChanged" />
     }

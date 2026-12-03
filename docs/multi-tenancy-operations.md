@@ -36,6 +36,7 @@ not client input or manually enumerated AppHost databases.
 | Invitation email/link settings | API | Private delivery credential; validated public link base |
 | Public API endpoint/proxy settings | Browser gateways/clients | Safe public runtime configuration only |
 | `Features:GitHubIntegration` | API and browser clients | Public flag; defaults to `false`, including repository-dependent task planning |
+| `Features:DependencySuggestions` | Browser clients | Public UI flag; defaults to `false`, hiding dependency suggestions |
 | `DevTunnels:*` | AppHost only | Local run mode only; never published or exposed to browsers |
 
 AppHost supplies these first. Direct API startup uses the same keys through

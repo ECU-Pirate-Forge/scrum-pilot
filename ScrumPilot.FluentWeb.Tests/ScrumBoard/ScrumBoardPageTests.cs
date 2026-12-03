@@ -250,6 +250,22 @@ public class DependencyChartPageTests : FluentFrontendTestBase
         Assert.Empty(cut.FindComponents<SprintDependencyView>());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DependencySuggestionsHonorTheirDisabledByDefaultFeatureFlag(bool enabled)
+    {
+        Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<FeatureOptions>>()
+            .Value.DependencySuggestions = enabled;
+        var graph = new DependencyGraphDto(42, 10, 1,
+            [new(new ProductBacklogItem { PbiId = 1, ProjectId = 42, Title = "Work" }, "Ready", false, true, false, false, [], [])],
+            [], "", []);
+
+        using var cut = Render<SprintDependencyView>(parameters => parameters.Add(component => component.Graph, graph));
+
+        Assert.Equal(enabled, cut.FindComponents<DependencySuggestions>().Count == 1);
+    }
+
     [Fact]
     public async Task LiveRefreshDoesNotReplaceTheDependencyEditorsExpectedRevision()
     {
