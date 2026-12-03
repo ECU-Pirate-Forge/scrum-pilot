@@ -101,39 +101,37 @@
     }
     else if (_selected is not null)
     {
-        <div class="organization-management-workspace">
-            <div class="organization-management-primary">
-                <div class="organization-management-heading">
-                    <span class="organization-management-step">1</span>
-                    <div>
-                        <h2>Organization and members</h2>
-                        <p>Review organization details and manage membership.</p>
+        <OrganizationDetails Organization="_selected" OrganizationChanged="UpdateSelected" />
+        <section class="organization-management-membership" aria-label="Organization membership and project access">
+            <FluentTabs>
+                <FluentTab Header="Members">
+                    <OrganizationMembers OrganizationId="_selected.OrganizationId" CanManage="@(_selected.Role == OrganizationRole.Owner)" />
+                </FluentTab>
+                <FluentTab Header="Project access">
+                    <div class="organization-project-access">
+                        <FluentMessageBar Intent="MessageBarIntent.Info">Members need explicit project grants. After backup recovery, member grants must be reviewed and reissued before work access is restored.</FluentMessageBar>
+                        @if (_projects.Count == 0)
+                        {
+                            <AppEmptyState Title="No projects" Message="This organization has no projects to manage access for." Icon="@(new Icons.Regular.Size24.Folder())" />
+                        }
+                        else
+                        {
+                            <FluentTabs>
+                                @foreach (var project in _projects)
+                                {
+                                    <FluentTab Header="@project.ProjectName">
+                                        <ProjectAccessEditor @key="project.ProjectId" ProjectId="project.ProjectId" CanManage="@(_selected.Role == OrganizationRole.Owner)" />
+                                    </FluentTab>
+                                }
+                            </FluentTabs>
+                        }
                     </div>
-                </div>
-                <OrganizationDetails Organization="_selected" OrganizationChanged="UpdateSelected" />
-                <OrganizationMembers OrganizationId="_selected.OrganizationId" CanManage="@(_selected.Role == OrganizationRole.Owner)" />
-            </div>
-            <aside class="organization-management-sidebar">
-                <div class="organization-management-heading">
-                    <span class="organization-management-step">2</span>
-                    <div>
-                        <h2>Project access and lifecycle</h2>
-                        <p>Review grants and organization-level lifecycle actions.</p>
-                    </div>
-                </div>
-                <FluentMessageBar Intent="MessageBarIntent.Info">Members need explicit project grants. After backup recovery, member grants must be reviewed and reissued before work access is restored.</FluentMessageBar>
-                @foreach (var project in _projects)
-                {
-                    <FluentCard Class="project-access-card">
-                        <FluentText Tag="TextTag.H2" Size="TextSize.Size500" Weight="TextWeight.Semibold">@project.ProjectName access</FluentText>
-                        <ProjectAccessEditor ProjectId="project.ProjectId" CanManage="@(_selected.Role == OrganizationRole.Owner)" />
-                    </FluentCard>
-                }
-                <div class="organization-management-danger-zone">
-                    <OrganizationDangerZone Organization="_selected" Changed="ReloadAsync" />
-                </div>
-            </aside>
-        </div>
+                </FluentTab>
+            </FluentTabs>
+        </section>
+        <section class="organization-management-lifecycle" aria-label="Organization lifecycle">
+            <OrganizationDangerZone Organization="_selected" Changed="ReloadAsync" />
+        </section>
     }
 
     @if (_deletedOrganizations.Count > 0)

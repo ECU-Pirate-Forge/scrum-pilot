@@ -129,6 +129,30 @@ public class ManagementPageTests : FluentFrontendTestBase
     }
 
     [Fact]
+    public void Organization_management_groups_members_and_project_access_in_tabs()
+    {
+        var organization = new OrganizationSummaryDto(7, "Acme", OrganizationRole.Owner, false);
+        SelectOrganization();
+        Http.OnGetJson("api/organizations", new[] { organization });
+        Http.OnGetJson("api/organizations/7/projects", new[] { Project(44, "Apollo") });
+        Http.OnGetJson("api/organizations/deleted", Array.Empty<OrganizationSummaryDto>());
+        Http.OnGetJson("api/organizations/7/members", Array.Empty<OrganizationMemberDto>());
+        Http.OnGetJson("api/organizations/7/invitations", Array.Empty<OrganizationInvitationDto>());
+        Http.OnGetJson("api/organizations/7/projects/44/members", Array.Empty<ProjectMemberAccessDto>());
+
+        using var cut = Render<OrganizationManagement>(parameters =>
+            parameters.Add(page => page.OrganizationId, 7));
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("Members", cut.Markup);
+            Assert.Contains("Project access", cut.Markup);
+            Assert.Contains("Apollo", cut.Markup);
+            Assert.Contains("Danger zone", cut.Markup);
+        });
+    }
+
+    [Fact]
     public void Owner_can_grant_project_access_to_a_named_member_without_access()
     {
         SelectOrganization();
