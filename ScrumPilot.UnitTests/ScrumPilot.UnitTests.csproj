@@ -46,6 +46,7 @@
     <ProjectReference Include="..\ScrumPilot.Web\ScrumPilot.Web.csproj" />
     <ProjectReference Include="..\ScrumPilot.Shared\ScrumPilot.Shared.csproj" />
     <ProjectReference Include="..\ScrumPilot.Client\ScrumPilot.Client.csproj" />
+    <ProjectReference Include="..\ScrumPilot.FluentWeb\ScrumPilot.FluentWeb.csproj" />
   </ItemGroup>
 
   <ItemGroup>

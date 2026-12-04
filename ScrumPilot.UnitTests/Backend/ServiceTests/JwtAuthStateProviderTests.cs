@@ -1,9 +1,9 @@
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.JSInterop;
-using ScrumPilot.Web.Auth;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using ScrumPilot.FluentWeb.Auth;
 
 namespace ScrumPilot.UnitTests.Backend.ServiceTests
 {

@@ -17,7 +17,6 @@ using ScrumPilot.Data.Tenancy;
 using ScrumPilot.Data.Repositories;
 using ScrumPilot.Shared.Models;
 using ScrumPilot.API.Services;
-using NSubstitute;
 using ScrumPilot.API.Services.AI;
 
 namespace ScrumPilot.UnitTests.Backend.Tenancy;

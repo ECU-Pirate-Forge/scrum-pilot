@@ -1,12 +1,12 @@
 using Microsoft.JSInterop;
 using Microsoft.JSInterop.Infrastructure;
 using ScrumPilot.Shared.Models;
-using ScrumPilot.Web.Auth;
-using ScrumPilot.Web.Services;
 using System.Net;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using ScrumPilot.FluentWeb.Services;
+using ScrumPilot.FluentWeb.Auth;
 
 namespace ScrumPilot.UnitTests.Backend.ServiceTests
 {
