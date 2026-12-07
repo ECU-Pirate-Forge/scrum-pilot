@@ -4,8 +4,8 @@
 
 ScrumPilot supports agile planning, backlog management, metrics, and planning
 poker across organizations. A user can belong to several organizations.
-The .NET 10 solution uses SQL Server 2025, EF Core, Aspire, and two supported
-Blazor WebAssembly clients. See the [architecture](../docs/architecture.md).
+The .NET 10 solution uses SQL Server 2025, EF Core, Aspire, and the supported
+Blazor WebAssembly client. See the [architecture](../docs/architecture.md).
 
 ## Project structure
 
@@ -15,8 +15,7 @@ Blazor WebAssembly clients. See the [architecture](../docs/architecture.md).
   repositories, and isolated SQL administration.
 - [Shared](../ScrumPilot.Shared/): contracts and models.
 - [Client](../ScrumPilot.Client/): UI-neutral work scopes and transport.
-- [Web](../ScrumPilot.Web/) and [FluentWeb](../ScrumPilot.FluentWeb/):
-  independently supported MudBlazor and Fluent UI clients.
+- [FluentWeb](../ScrumPilot.FluentWeb/): the supported Fluent UI client.
 - [AppHost](../ScrumPilot.AppHost/) and
   [ServiceDefaults](../ScrumPilot.ServiceDefaults/): resource configuration,
   discovery, health, and telemetry.

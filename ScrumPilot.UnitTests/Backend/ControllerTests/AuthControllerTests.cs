@@ -25,7 +25,7 @@ namespace ScrumPilot.UnitTests.Backend.ControllerTests
             _mockConfig = Substitute.For<IConfiguration>();
             _mockConfig["Jwt:Key"].Returns(TestJwtKey);
             _mockConfig["Jwt:Issuer"].Returns("ScrumPilot.API");
-            _mockConfig["Jwt:Audience"].Returns("ScrumPilot.Web");
+            _mockConfig["Jwt:Audience"].Returns("ScrumPilot");
             _mockConfig["Jwt:ExpiresInHours"].Returns("8");
 
             _controller = new AuthController(_mockUserManager, _mockConfig);

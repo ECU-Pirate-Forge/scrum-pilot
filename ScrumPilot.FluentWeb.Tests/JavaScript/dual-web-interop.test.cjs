@@ -127,21 +127,7 @@ test('Fluent shell: narrow tenant pickers have compact labels without hiding hea
     assert.match(css, /\.sp-header\s*\{[^}]*box-sizing:\s*border-box/s);
 });
 
-test('Mud shell: narrow tenant controls and brand preserve space for every header action', () => {
-    const root = path.resolve(__dirname, '..', '..', 'ScrumPilot.Web');
-    const shell = fs.readFileSync(path.join(root, 'Layout/MainLayout.razor'), 'utf8');
-    const css = fs.readFileSync(path.join(root, 'Layout/MainLayout.razor.css'), 'utf8');
-    assert.equal((shell.match(/class="appbar-selection-label"/g) ?? []).length, 2);
-    assert.match(shell, /aria-label="@\(\$"Select organization:/);
-    assert.match(shell, /aria-label="@\(\$"Select project:/);
-    assert.match(css, /@media\s*\(max-width:\s*600px\)/);
-    assert.match(css, /\.appbar-selection-label\s*\{\s*display:\s*none;/);
-    assert.match(css, /\.appbar-tenant-button\s*\{[^}]*width:\s*44px/s);
-    assert.match(css, /\.mud-toolbar\s*\{[^}]*padding:\s*0 8px/s);
-    assert.match(css, /\.main-logo\s*\{[^}]*width:\s*44px/s);
-});
-
-for (const site of ['ScrumPilot.Web', 'ScrumPilot.FluentWeb']) {
+for (const site of ['ScrumPilot.FluentWeb']) {
     test(`${site}: active shell and login assets are app-base-relative`, () => {
         for (const file of ['Layout/MainLayout.razor', 'Pages/Login.razor']) {
             const source = fs.readFileSync(path.resolve(__dirname, '..', '..', site, file), 'utf8');
@@ -150,7 +136,7 @@ for (const site of ['ScrumPilot.Web', 'ScrumPilot.FluentWeb']) {
     });
 
     test(`${site}: gateway landing and deep links select the app base before bootstrap assets`, () => {
-        const app = site === 'ScrumPilot.Web' ? 'web' : 'fluentweb';
+        const app = 'fluentweb';
         for (const pathname of [`/${app}`, `/${app}/`, `/${app}/organizations/1/backlog`]) {
             const result = bootstrapBase(site, pathname);
             assert.equal(result.href, `/${app}/`);
@@ -162,7 +148,7 @@ for (const site of ['ScrumPilot.Web', 'ScrumPilot.FluentWeb']) {
     });
 
     test(`${site}: speculative preloads resolve bootstrap assets under the gateway prefix`, () => {
-        const app = site === 'ScrumPilot.Web' ? 'web' : 'fluentweb';
+        const app = 'fluentweb';
         const { html, staticHref } = bootstrapBase(site, `/${app}/organizations/1/backlog`);
         // Preload scanners resolve relative assets with the markup base, not the script-adjusted one.
         assert.equal(staticHref, `/${app}/`);
@@ -173,7 +159,7 @@ for (const site of ['ScrumPilot.Web', 'ScrumPilot.FluentWeb']) {
     });
 
     test(`${site}: direct-root routes and similar path segments never acquire a gateway base`, () => {
-        const app = site === 'ScrumPilot.Web' ? 'web' : 'fluentweb';
+        const app = 'fluentweb';
         for (const pathname of ['/', '/organizations/1/backlog', `/${app}-other/organizations/1/backlog`, `/organizations/1/${app}/backlog`]) {
             assert.equal(bootstrapBase(site, pathname).href, '/');
         }
@@ -241,7 +227,7 @@ for (const site of ['ScrumPilot.Web', 'ScrumPilot.FluentWeb']) {
     });
 
     test(`${site}: gateway runtime configuration is app-relative and excludes private settings`, async () => {
-        const app = site === 'ScrumPilot.Web' ? 'web' : 'fluentweb';
+        const app = 'fluentweb';
         let fetched;
         const context = {
             URL,

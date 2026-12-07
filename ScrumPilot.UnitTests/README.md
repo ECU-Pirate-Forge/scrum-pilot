@@ -1,7 +1,7 @@
 # ScrumPilot.UnitTests
 
-Backend, SQL Server 2025, shared contract, HTTP/WebSocket/CLI, and MudBlazor
-component verification. NSubstitute isolates pure dependencies; real SQL Server
+Backend, SQL Server 2025, shared contract, HTTP/WebSocket/CLI verification.
+NSubstitute isolates pure dependencies; real SQL Server
 fixtures establish provider-specific constraints, concurrency, and recovery.
 
 ## Required tenancy coverage

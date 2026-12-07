@@ -1,6 +1,6 @@
 # ScrumPilot.FluentWeb
 
-Fluent UI Blazor client over the same organization-qualified API as Web.
+Fluent UI Blazor client over the organization-qualified API.
 Preserve the current Fluent design system, brand tokens, theme/session handling,
 charts, dependency graph, and component composition.
 
@@ -28,11 +28,9 @@ dotnet test .\ScrumPilot.FluentWeb.Tests\ScrumPilot.FluentWeb.Tests.csproj --con
 dotnet publish .\ScrumPilot.FluentWeb\ScrumPilot.FluentWeb.csproj --configuration Release
 ```
 
-Both clients remain supported; MudBlazor Web is deprecated and FluentWeb is
-preferred. Parity requires a feature/visualization inventory,
+The browser client requires a feature/visualization inventory,
 same-ID multi-organization behavior, desktop/mobile and theme checks, keyboard/
 focus, readable charts/legends/tooltips, and polished load/empty/error states.
-Matching page names does not authorize retiring Web.
 
 ## Guided planning
 

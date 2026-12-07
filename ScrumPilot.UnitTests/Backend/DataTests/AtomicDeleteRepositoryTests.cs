@@ -27,19 +27,22 @@ public class AtomicDeleteRepositoryTests
         var project = new Project { ProjectName = "Project", OrganizationId = organization.OrganizationId };
         var sprint = new Sprint { ProjectId = project.ProjectId, SprintTitle = "Sprint" };
         var epic = new Epic { ProjectId = project.ProjectId, Name = "Epic", DateCreated = DateTime.UtcNow };
-        project.Sprints = [sprint];
-        project.Epics = [epic];
         var pbi = new ProductBacklogItem
         {
-            ProjectId = project.ProjectId,
             Title = "PBI",
             SprintId = null,
             EpicId = null,
             DateCreated = DateTime.UtcNow,
             LastUpdated = DateTime.UtcNow
         };
-        project.ProductBacklogItems = [pbi];
         context.Projects.Add(project);
+        await context.SaveChangesAsync();
+        sprint.ProjectId = project.ProjectId;
+        epic.ProjectId = project.ProjectId;
+        pbi.ProjectId = project.ProjectId;
+        project.Sprints = [sprint];
+        project.Epics = [epic];
+        project.ProductBacklogItems = [pbi];
         await context.SaveChangesAsync();
         pbi.SprintId = sprint.SprintId;
         pbi.EpicId = epic.EpicId;

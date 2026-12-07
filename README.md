@@ -22,9 +22,7 @@ AI-assisted Scrum project management for multi-organization teams, built with
 - Optional GitHub App task-scope checks with durable publication recovery
   (disabled by default).
 
-Both **MudBlazor Web** and **FluentWeb** are supported. MudBlazor Web is
-deprecated; FluentWeb is the preferred client. Retirement still requires
-reviewed functional, visualization, and presentation parity.
+**FluentWeb** is the supported browser client.
 
 ## Guided planning
 
@@ -56,8 +54,8 @@ during an integration outage.
 ## Architecture
 
 ```text
-Aspire AppHost -> SQL Server 2025 + API + both browser clients + host Ollama
-Web / FluentWeb -> organization-qualified HTTP and SignalR -> API
+Aspire AppHost -> SQL Server 2025 + API + browser client + host Ollama
+FluentWeb -> organization-qualified HTTP and SignalR -> API
 API -> EF Core -> control database + selected organization's database
 ```
 
@@ -112,10 +110,9 @@ ordinary Scrum work.
 | [Data](ScrumPilot.Data/README.md) | EF Core contexts, SQL Server migrations and operations |
 | [Shared](ScrumPilot.Shared/README.md) | Domain models and API contracts |
 | [Client](ScrumPilot.Client/README.md) | UI-neutral tenant routes and request lifetimes |
-| [Web](ScrumPilot.Web/README.md) | Deprecated, supported MudBlazor client |
 | [FluentWeb](ScrumPilot.FluentWeb/README.md) | Fluent UI client and visualizations |
 | [ServiceDefaults](ScrumPilot.ServiceDefaults/README.md) | Server discovery, health, resilience, telemetry |
-| [UnitTests](ScrumPilot.UnitTests/README.md) | Backend, SQL Server, and MudBlazor tests |
+| [UnitTests](ScrumPilot.UnitTests/README.md) | Backend and SQL Server tests |
 | [FluentWeb.Tests](ScrumPilot.FluentWeb.Tests/README.md) | Fluent UI behavior tests |
 | [Aspire.Tests](ScrumPilot.Aspire.Tests/README.md) | Resource/configuration integration tests |
 

@@ -75,9 +75,9 @@ public sealed class TaskCreationServiceTests
 
         if (returnFences)
         {
-            await Assert.ThrowsAsync<JsonException>(() => service.PreviewAsync(f.ProjectId, request, "owner", default));
+            await Assert.ThrowsAsync<LocalPlanningAi.InvalidJsonException>(() => service.PreviewAsync(f.ProjectId, request, "owner", default));
             Assert.Equal(GenerationState.Failed, (await f.Db.GenerationRuns.SingleAsync()).State);
-            Assert.Equal(nameof(JsonException), (await f.Db.GenerationRuns.SingleAsync()).ErrorCode);
+            Assert.Equal(nameof(LocalPlanningAi.InvalidJsonException), (await f.Db.GenerationRuns.SingleAsync()).ErrorCode);
             using var input = JsonDocument.Parse((await f.Db.GenerationInputs.SingleAsync()).SnapshotJson);
             Assert.False(input.RootElement.TryGetProperty("Preview", out _));
         }

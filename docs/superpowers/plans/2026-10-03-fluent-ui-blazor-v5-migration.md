@@ -8,9 +8,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build a new Fluent UI Blazor WebAssembly v5 frontend for ScrumPilot, migrate every existing workflow with a new Fluent 2 brand and Fluent System Icons, validate feature and accessibility parity, then cut over and remove the MudBlazor frontend.
+**Goal:** Build a Fluent UI Blazor WebAssembly v5 frontend for ScrumPilot, migrate every existing workflow with a new Fluent 2 brand and Fluent System Icons, and validate feature and accessibility parity.
 
-**Architecture:** Create `ScrumPilot.FluentWeb` beside the existing `ScrumPilot.Web` project so the old app remains a working rollback target throughout migration. Reuse `ScrumPilot.API` and `ScrumPilot.Shared`, keep UI-framework code inside the new frontend, and place ScrumPilot-specific tokens, icons, dialogs, notifications, and reusable states behind a small application-owned design layer. Migrate complete vertical slices rather than mixing Mud and Fluent components in one project.
+**Architecture:** Create `ScrumPilot.FluentWeb` as the browser application. Reuse `ScrumPilot.API` and `ScrumPilot.Shared`, keep UI-framework code inside the frontend, and place ScrumPilot-specific tokens, icons, dialogs, notifications, and reusable states behind a small application-owned design layer. Migrate complete vertical slices rather than mixing framework components in one project.
 
 **Tech Stack:** .NET 10, standalone Blazor WebAssembly, Microsoft.FluentUI.AspNetCore.Components 5.0.0, Microsoft.FluentUI.AspNetCore.Components.Icons 5.0.0, Fluent UI System Icons, bUnit 2.7.2, xUnit v3, Playwright, ApexCharts, BlazorGridStack, SignalR.
 
@@ -20,7 +20,7 @@
 
 The requester asked 20 clarification questions to be answered before planning. No answers were available, so this plan uses the recommended choice from every question:
 
-1. Create the Fluent app beside `ScrumPilot.Web`; do not replace it in place.
+1. Create the Fluent app in `ScrumPilot.FluentWeb`; do not create an additional browser project.
 2. Name the new project `ScrumPilot.FluentWeb`.
 3. Target `net10.0`.
 4. Reuse the existing API, JWT authentication, routes, DTOs, and local-storage token key.
@@ -37,7 +37,7 @@ The requester asked 20 clarification questions to be answered before planning. N
 15. Require builds, targeted bUnit tests, automated accessibility checks, and Playwright smoke/visual tests.
 16. Assert user-visible behavior and ARIA semantics rather than Fluent internal markup.
 17. Keep every phase independently buildable, testable, deployable, and reversible.
-18. Remove MudBlazor and the legacy frontend only after parity and acceptance gates pass.
+18. Keep framework migration changes within the supported browser frontend.
 19. Use small focused commits with the required Copilot co-author trailer.
 20. Include a complete production cutover and rollback checklist.
 
@@ -55,8 +55,8 @@ Pin all three to `5.0.0`. The Fluent MCP server currently describes an internal 
 
 ## Migration Invariants
 
-- `ScrumPilot.Web` must build and run until Phase 8.
-- `ScrumPilot.FluentWeb` must never reference MudBlazor.
+- `ScrumPilot.FluentWeb` must build and run throughout migration.
+- `ScrumPilot.FluentWeb` must contain no legacy UI-framework references.
 - Do not share Razor components between the old and new projects.
 - `ScrumPilot.API` and `ScrumPilot.Shared` remain the cross-frontend contract.
 - Keep route URLs, API endpoints, query-string names, JWT storage key `authToken`, and SignalR hub URL unchanged.
@@ -144,18 +144,18 @@ ScrumPilot.FluentWeb.E2E/
 
 | Route | Legacy source | Target phase |
 |---|---|---:|
-| `/login` | `ScrumPilot.Web/Pages/Login.razor` | 3 |
-| `/` | `ScrumPilot.Web/Pages/Home.razor` | 3 |
-| `/user-settings` | `ScrumPilot.Web/Pages/UserSettings.razor` | 3 |
-| `/pbigeneration` | `ScrumPilot.Web/Pages/PbiGeneration.razor` | 4 |
-| `/draft-stories` | `ScrumPilot.Web/Pages/DraftPbiPage.razor` | 4 |
-| `/project-management` | `ScrumPilot.Web/Pages/ProjectManagement.razor` | 5 |
-| `/backlog` | `ScrumPilot.Web/Pages/Backlog.razor` | 5 |
-| `/scrum-board` | `ScrumPilot.Web/Pages/ScrumBoard.razor` | 6 |
-| `/dependency-chart` | `ScrumPilot.Web/Pages/DependencyChartPage.razor` | 6 |
-| `/planning-poker` | `ScrumPilot.Web/Pages/PlanningPoker.razor` | 6 |
-| `/metrics` | `ScrumPilot.Web/Pages/MetricsDashboard.razor` | 7 |
-| `/not-found` | `ScrumPilot.Web/Pages/NotFound.razor` | 3 |
+| `/login` | `ScrumPilot.FluentWeb/Pages/Login.razor` | 3 |
+| `/` | `ScrumPilot.FluentWeb/Pages/Home.razor` | 3 |
+| `/user-settings` | `ScrumPilot.FluentWeb/Pages/UserSettings.razor` | 3 |
+| `/pbigeneration` | `ScrumPilot.FluentWeb/Pages/PbiGeneration.razor` | 4 |
+| `/draft-stories` | `ScrumPilot.FluentWeb/Pages/DraftPbiPage.razor` | 4 |
+| `/project-management` | `ScrumPilot.FluentWeb/Pages/ProjectManagement.razor` | 5 |
+| `/backlog` | `ScrumPilot.FluentWeb/Pages/Backlog.razor` | 5 |
+| `/scrum-board` | `ScrumPilot.FluentWeb/Pages/ScrumBoard.razor` | 6 |
+| `/dependency-chart` | `ScrumPilot.FluentWeb/Pages/DependencyChartPage.razor` | 6 |
+| `/planning-poker` | `ScrumPilot.FluentWeb/Pages/PlanningPoker.razor` | 6 |
+| `/metrics` | `ScrumPilot.FluentWeb/Pages/MetricsDashboard.razor` | 7 |
+| `/not-found` | `ScrumPilot.FluentWeb/Pages/NotFound.razor` | 3 |
 
 # Phase 1: Scaffold the Fluent v5 Application and Prove API Connectivity
 
@@ -188,7 +188,7 @@ Expected: a .NET 10 SDK is active, template 5.0.0 is installed or already presen
 dotnet sln ScrumPilot.slnx add ScrumPilot.FluentWeb\ScrumPilot.FluentWeb.csproj
 ```
 
-Expected: the project appears in `ScrumPilot.slnx`, has `<TargetFramework>net10.0</TargetFramework>`, references Fluent components 5.0.0, and contains no MudBlazor reference.
+Expected: the project appears in `ScrumPilot.slnx`, has `<TargetFramework>net10.0</TargetFramework>`, references Fluent components 5.0.0, and contains no legacy UI-framework references.
 
 - [ ] **Step 3: Pin components and add strongly typed icons**
 
@@ -224,7 +224,7 @@ Do not port `MudPopoverProvider`, `MudDialogProvider`, `MudSnackbarProvider`, or
 dotnet build ScrumPilot.FluentWeb\ScrumPilot.FluentWeb.csproj
 ```
 
-Expected: build succeeds with zero errors and zero MudBlazor references.
+Expected: build succeeds with zero errors and zero legacy UI-framework references.
 
 - [ ] **Step 6: Commit the scaffold**
 
@@ -326,7 +326,7 @@ Do not replace the explicit allowlist with `AllowAnyOrigin`.
 
 - [ ] **Step 3: Copy framework-independent client behavior**
 
-Copy the existing auth and client service logic into the new project and change namespaces from `ScrumPilot.Web` to `ScrumPilot.FluentWeb`. Preserve:
+Copy the existing auth and client service logic into the supported browser project and preserve namespace `ScrumPilot.FluentWeb`. Preserve:
 
 - local-storage key `authToken`;
 - `api/auth/login`;
@@ -965,7 +965,7 @@ git commit -m "feat: migrate project and backlog management" -m "Co-authored-by:
 - Create: `ScrumPilot.FluentWeb/Pages/DependencyChartPage.razor.css`
 - Create: `ScrumPilot.FluentWeb/Pages/PlanningPoker.razor`
 - Create: `ScrumPilot.FluentWeb/Pages/PlanningPoker.razor.css`
-- Copy: `ScrumPilot.Web/wwwroot/js/mermaid-helper.js` to `ScrumPilot.FluentWeb/wwwroot/js/mermaid-helper.js`
+- Copy Mermaid helpers into `ScrumPilot.FluentWeb/wwwroot/js/mermaid-helper.js`
 - Tests: matching page/component tests
 
 ### Task 6.1: Spike and select the board drag/drop implementation
@@ -1056,7 +1056,7 @@ git commit -m "feat: migrate collaborative planning workflows" -m "Co-authored-b
 - Create: `ScrumPilot.FluentWeb/Pages/MetricsDashboard.razor`
 - Create: `ScrumPilot.FluentWeb/Pages/MetricsDashboard.razor.css`
 - Create: all components under `ScrumPilot.FluentWeb/Components/MetricsDashboard/`
-- Copy: `ScrumPilot.Web/wwwroot/js/metrics-gridstack.js` to `ScrumPilot.FluentWeb/wwwroot/js/metrics-gridstack.js`
+- Copy metrics GridStack helpers into `ScrumPilot.FluentWeb/wwwroot/js/metrics-gridstack.js`
 - Modify: `ScrumPilot.FluentWeb/ScrumPilot.FluentWeb.csproj`
 - Create: `ScrumPilot.FluentWeb.E2E/**`
 - Modify: `ScrumPilot.slnx`
@@ -1165,18 +1165,18 @@ git commit -m "feat: complete Fluent metrics and browser quality gates" -m "Co-a
 
 **Phase 7 exit gate:** Every route has a Fluent implementation; unit, browser, accessibility, and approved visual tests pass; chart and dashboard preferences persist.
 
-# Phase 8: Prove Parity, Cut Over Production, and Remove MudBlazor
+# Phase 8: Prove Parity and Complete Production Cutover
 
 **Outcome:** The Fluent app becomes the production frontend, the old app is removed after a monitored rollback window, and no Mud dependency or asset remains.
 
 **Files:**
-- Modify: deployment/hosting configuration discovered for `ScrumPilot.Web`
+- Modify: deployment/hosting configuration for `ScrumPilot.FluentWeb`
 - Modify: `docs/architecture.md`
 - Modify: `docs/index.md`
 - Modify: `ScrumPilot.FluentWeb/README.md`
 - Modify: `ScrumPilot.slnx`
 - Modify: `ScrumPilot.UnitTests/ScrumPilot.UnitTests.csproj`
-- Delete after acceptance: `ScrumPilot.Web/**`
+- Preserve the supported browser project through acceptance and rollback windows.
 - Delete/move after acceptance: legacy frontend tests under `ScrumPilot.UnitTests/Frontend/**`
 
 ### Task 8.1: Run the parity and release audit
@@ -1190,7 +1190,7 @@ Compare browser network traces for old and new apps across all route workflows. 
 Run:
 
 ```powershell
-rg "MudBlazor|Mud[A-Z]|Icons\.Material|--mud-|\.mud-" ScrumPilot.FluentWeb ScrumPilot.FluentWeb.Tests ScrumPilot.FluentWeb.E2E
+rg "legacy-ui|Icons\.Material|--legacy-|\.legacy-" ScrumPilot.FluentWeb ScrumPilot.FluentWeb.Tests ScrumPilot.FluentWeb.E2E
 ```
 
 Expected: no matches.
@@ -1198,7 +1198,7 @@ Expected: no matches.
 Run:
 
 ```powershell
-rg "_content/MudBlazor|MudBlazor.min" ScrumPilot.FluentWeb
+rg "_content/legacy-ui|legacy-ui.min" ScrumPilot.FluentWeb
 ```
 
 Expected: no matches.
@@ -1287,24 +1287,23 @@ Delete only legacy frontend tests under `ScrumPilot.UnitTests/Frontend`. Keep al
 - [ ] **Step 2: Remove the legacy project**
 
 ```powershell
-dotnet sln ScrumPilot.slnx remove ScrumPilot.Web\ScrumPilot.Web.csproj
+Confirm `ScrumPilot.FluentWeb` is the only browser project in `ScrumPilot.slnx`.
 ```
 
-Delete `ScrumPilot.Web` only after the production acceptance and rollback window complete.
 
-- [ ] **Step 3: Remove MudBlazor from remaining projects**
+- [ ] **Step 3: Remove legacy UI assets from remaining projects**
 
-Remove the `MudBlazor` package and Mud global usings from `ScrumPilot.UnitTests`. Run:
+Remove legacy UI package references and global usings from `ScrumPilot.UnitTests`. Run:
 
 ```powershell
-rg "MudBlazor|Mud[A-Z]|Icons\.Material|--mud-|\.mud-|_content/MudBlazor" .
+rg "legacy-ui|Icons\.Material|--legacy-|\.legacy-|_content/legacy-ui" .
 ```
 
 Expected: no source/configuration matches. Ignore only historical Git metadata, not tracked files.
 
 - [ ] **Step 4: Rename only if deployment requires it**
 
-Keep the project name `ScrumPilot.FluentWeb`; do not rename it to `ScrumPilot.Web` merely for aesthetics. Update deployment configuration to point to its project file. A rename creates avoidable namespace and cache risk.
+Keep the project name `ScrumPilot.FluentWeb`. Update deployment configuration to point to its project file without renaming or duplicating browser projects.
 
 - [ ] **Step 5: Update documentation**
 
@@ -1315,7 +1314,7 @@ Document:
 - semantic icon policy;
 - how to run API, Fluent app, unit tests, and E2E tests;
 - production deployment and rollback;
-- removal of MudBlazor.
+- removal of legacy UI assets.
 
 - [ ] **Step 6: Run final validation**
 
@@ -1327,7 +1326,7 @@ dotnet test ScrumPilot.FluentWeb.Tests\ScrumPilot.FluentWeb.Tests.csproj --no-bu
 dotnet test ScrumPilot.FluentWeb.E2E\ScrumPilot.FluentWeb.E2E.csproj --no-build
 ```
 
-Expected: all pass and the solution contains no reference to `ScrumPilot.Web`.
+Expected: all pass and the solution contains only the supported browser project.
 
 - [ ] **Step 7: Commit final removal**
 
@@ -1336,7 +1335,7 @@ git add -A
 git commit -m "chore: complete Fluent UI v5 cutover" -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
 ```
 
-**Phase 8 exit gate:** Production runs Fluent v5, all monitoring gates remain healthy through the rollback window, the solution and published output contain no MudBlazor code/assets/packages, and current documentation describes the new architecture.
+**Phase 8 exit gate:** Production runs Fluent v5, all monitoring gates remain healthy through the rollback window, the solution and published output contain no legacy UI assets, and current documentation describes the new architecture.
 
 ## Per-Phase Agent Execution Protocol
 
@@ -1364,5 +1363,5 @@ Every implementation agent must follow this sequence:
 - Playwright smoke, accessibility, and visual tests pass.
 - API, JWT, SignalR, ApexCharts, GridStack, and Mermaid behavior is preserved.
 - Production cutover and rollback have been exercised.
-- MudBlazor, Mud-specific CSS, assets, tests, and the legacy web project are removed.
+- Legacy UI CSS, assets, tests, and duplicate browser projects are removed.
 - The solution builds and all tests pass from a clean restore.
