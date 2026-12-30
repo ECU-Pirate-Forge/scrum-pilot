@@ -493,7 +493,6 @@ $RECYCLE.BIN/
 *.sqlite3
 Data/
 # Local dev overrides
-ScrumPilot.Web/wwwroot/appsettings.Development.json
 
 # SQL Server data and operational backups
 *.bak

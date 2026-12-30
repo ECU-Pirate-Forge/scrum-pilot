@@ -4,7 +4,7 @@
 
 - `ScrumPilot.UnitTests`: contracts, authorization, services/controllers,
   SQL Server repositories/migrations/lifecycle, HTTP/WebSocket/CLI integration,
-  and MudBlazor components.
+  and backend components.
 - `ScrumPilot.FluentWeb.Tests`: Fluent routes/layouts, work flows, dashboards,
   dialogs, themes, poker, and stale-result guards.
 - `ScrumPilot.Aspire.Tests`: resource graph, configuration boundaries, and hosting.
@@ -57,7 +57,6 @@ node --test .\ScrumPilot.FluentWeb.Tests\JavaScript\dual-web-interop.test.cjs
 dotnet ef migrations has-pending-model-changes --context ControlPlaneContext --project .\ScrumPilot.Data\ScrumPilot.Data.csproj --startup-project .\ScrumPilot.API\ScrumPilot.API.csproj
 dotnet ef migrations has-pending-model-changes --context OrganizationContext --project .\ScrumPilot.Data\ScrumPilot.Data.csproj --startup-project .\ScrumPilot.API\ScrumPilot.API.csproj
 dotnet publish .\ScrumPilot.API\ScrumPilot.API.csproj --configuration Release
-dotnet publish .\ScrumPilot.Web\ScrumPilot.Web.csproj --configuration Release
 dotnet publish .\ScrumPilot.FluentWeb\ScrumPilot.FluentWeb.csproj --configuration Release
 git diff --check
 ```

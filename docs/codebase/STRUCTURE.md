@@ -15,9 +15,8 @@
 | `ScrumPilot.Data/Tenancy` | Safe catalog resolution and administrative lifecycle |
 | `ScrumPilot.Shared` | Serializable entities, enums and API contracts |
 | `ScrumPilot.Client` | UI-neutral routing and request lifetime primitives |
-| `ScrumPilot.Web` | Supported MudBlazor client |
 | `ScrumPilot.FluentWeb` | Fluent UI client, design system and visualizations |
-| `ScrumPilot.UnitTests` | Backend/SQL/MudBlazor verification |
+| `ScrumPilot.UnitTests` | Backend/SQL verification |
 | `ScrumPilot.FluentWeb.Tests` | Fluent UI verification |
 | `ScrumPilot.Aspire.Tests` | Resource/configuration integration tests |
 | `docs` | Current contracts, operations and contributor documentation |

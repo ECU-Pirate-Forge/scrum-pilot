@@ -67,7 +67,7 @@ jobs:
             -ArtifactsPath "$env:RUNNER_TEMP/scrumpilot-aspire-build" `
             -StateDirectory "$env:RUNNER_TEMP/scrumpilot-sql-private" `
             -GitHubEnvironment
-      - name: Test SQL Server, backend and MudBlazor
+      - name: Test SQL Server and backend
         run: dotnet test ./ScrumPilot.UnitTests/ScrumPilot.UnitTests.csproj --no-build --configuration Release --logger trx --results-directory ./TestResults/backend
       - name: Test FluentWeb
         run: dotnet test ./ScrumPilot.FluentWeb.Tests/ScrumPilot.FluentWeb.Tests.csproj --no-build --configuration Release --logger trx --results-directory ./TestResults/fluentweb
@@ -76,12 +76,10 @@ jobs:
       - name: Publish all supported applications
         run: |
           dotnet publish ./ScrumPilot.API/ScrumPilot.API.csproj --no-build --configuration Release --output ./publish/api
-          dotnet publish ./ScrumPilot.Web/ScrumPilot.Web.csproj --configuration Release --output ./publish/web
           dotnet publish ./ScrumPilot.FluentWeb/ScrumPilot.FluentWeb.csproj --configuration Release --output ./publish/fluentweb
       - name: Verify all application Dockerfiles
         run: |
           docker build -t scrumpilot-api:ci-check -f ScrumPilot.API/Dockerfile .
-          docker build -t scrumpilot-web:ci-check -f ScrumPilot.Web/Dockerfile .
           docker build -t scrumpilot-fluentweb:ci-check -f ScrumPilot.FluentWeb/Dockerfile .
       - name: Upload test results
         if: always()

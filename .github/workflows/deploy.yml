@@ -19,8 +19,6 @@ jobs:
         include:
           - image: api
             dockerfile: ScrumPilot.API/Dockerfile
-          - image: web
-            dockerfile: ScrumPilot.Web/Dockerfile
           - image: fluentweb
             dockerfile: ScrumPilot.FluentWeb/Dockerfile
     steps:

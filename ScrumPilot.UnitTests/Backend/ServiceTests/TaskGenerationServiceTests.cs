@@ -73,13 +73,13 @@ public sealed class TaskGenerationServiceTests
             ["src/Worker.cs"], "invalid-output");
 
         if (invalid == "malformed")
-            await Assert.ThrowsAsync<JsonException>(() => service.PreviewAsync(f.ProjectId, request, "owner", default));
+            await Assert.ThrowsAsync<LocalPlanningAi.InvalidJsonException>(() => service.PreviewAsync(f.ProjectId, request, "owner", default));
         else
             await Assert.ThrowsAsync<ArgumentException>(() => service.PreviewAsync(f.ProjectId, request, "owner", default));
 
         var run = await f.Db.GenerationRuns.SingleAsync();
         Assert.Equal(GenerationState.Failed, run.State);
-        Assert.Equal(invalid == "malformed" ? nameof(JsonException) : nameof(ArgumentException), run.ErrorCode);
+        Assert.Equal(invalid == "malformed" ? nameof(LocalPlanningAi.InvalidJsonException) : nameof(ArgumentException), run.ErrorCode);
         Assert.NotNull(run.CompletedAt);
         var saved = await f.Db.GenerationInputs.SingleAsync();
         using var failedInput = JsonDocument.Parse(saved.SnapshotJson);

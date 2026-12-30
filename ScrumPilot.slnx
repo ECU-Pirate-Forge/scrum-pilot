@@ -9,5 +9,4 @@
   <Project Path="ScrumPilot.ServiceDefaults/ScrumPilot.ServiceDefaults.csproj" />
   <Project Path="ScrumPilot.Shared/ScrumPilot.Shared.csproj" />
   <Project Path="ScrumPilot.UnitTests/ScrumPilot.UnitTests.csproj" />
-  <Project Path="ScrumPilot.Web/ScrumPilot.Web.csproj" />
 </Solution>

@@ -41,8 +41,7 @@ public sealed class InfrastructureTests(ITestOutputHelper output)
         await using var builder = await Graph();
         Assert.Single(builder.Resources.OfType<SqlServerServerResource>());
         Assert.Empty(builder.Resources.OfType<SqlServerDatabaseResource>());
-        Assert.Equal(2, builder.Resources.OfType<BlazorWasmAppResource>().Count());
-        Assert.Contains(builder.Resources, r => r.Name == "web-gateway");
+        Assert.Single(builder.Resources.OfType<BlazorWasmAppResource>());
         Assert.Contains(builder.Resources, r => r.Name == "fluentweb-gateway");
         Assert.All(builder.Resources.Where(r => r.Name.EndsWith("-gateway", StringComparison.Ordinal)),
             resource => Assert.IsType<global::Aspire.Hosting.Dotnet.DotnetProjectResource>(resource));
@@ -66,8 +65,6 @@ public sealed class InfrastructureTests(ITestOutputHelper output)
         Assert.Equal(expectedHttp, endpoints.Single(e => e.Name == "http").Port);
         Assert.Equal(expectedHttps, endpoints.Single(e => e.Name == "https").Port);
         Assert.All(endpoints, endpoint => Assert.True(endpoint.IsProxied));
-        var webGateway = builder.Resources.Single(r => r.Name == "web-gateway");
-        Assert.All(webGateway.Annotations.OfType<EndpointAnnotation>(), endpoint => Assert.Null(endpoint.Port));
     }
 
     [Theory]
@@ -115,7 +112,7 @@ public sealed class InfrastructureTests(ITestOutputHelper output)
     public async Task GitHubFeatureFlagFlowsToApiAndBothBrowsers(bool enabled)
     {
         await using var builder = await Graph("--Features:GitHubIntegration=" + enabled);
-        foreach (var name in new[] { "webapi", "web", "fluentweb" })
+        foreach (var name in new[] { "webapi", "fluentweb" })
         {
             var environment = await Environment(builder, builder.Resources.Single(r => r.Name == name));
             Assert.Equal(enabled.ToString().ToLowerInvariant(), environment["Features__GitHubIntegration"]);
@@ -131,8 +128,8 @@ public sealed class InfrastructureTests(ITestOutputHelper output)
             "--Infrastructure:Initialize=" + initialize,
             "--BootstrapAdmin:Email=operator@example.invalid",
             "--BootstrapAdmin:Password=integration-only-password");
-        var migration = builder.Resources.OfType<ProjectResource>().Single(r => r.Name == "database-init");
-        var api = builder.Resources.OfType<ProjectResource>().Single(r => r.Name == "webapi");
+        var migration = builder.Resources.OfType<global::Aspire.Hosting.Dotnet.DotnetProjectResource>().Single(r => r.Name == "database-init");
+        var api = builder.Resources.OfType<global::Aspire.Hosting.Dotnet.DotnetProjectResource>().Single(r => r.Name == "webapi");
 
         Assert.Empty(migration.Annotations.OfType<EndpointAnnotation>());
         Assert.Contains(api.Annotations.OfType<EndpointAnnotation>(), endpoint => endpoint.Name == "https");
@@ -173,7 +170,7 @@ public sealed class InfrastructureTests(ITestOutputHelper output)
         await using var builder = await Graph();
         var origin = InfrastructureGraph.Parameter(builder, "test-public-origin",
             "Public:WebOrigin", "https://example.invalid");
-        foreach (var client in new[] { "web", "fluentweb" })
+        foreach (var client in new[] { "fluentweb" })
         {
             var expression = InfrastructureGraph.PublicBrowserConfiguration(client, origin, gitHubIntegration);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -224,10 +221,10 @@ public sealed class InfrastructureTests(ITestOutputHelper output)
     public async Task EnabledDevTunnelExposesSelectedHttpsEndpointsWithAuthentication()
     {
         await using var builder = await Graph("--DevTunnels:Enabled=true", "--DevTunnels:WebApi=false",
-            "--DevTunnels:AllowAnonymous=false", "--DevTunnels:Web=true", "--DevTunnels:FluentWeb=true");
+            "--DevTunnels:AllowAnonymous=false",  "--DevTunnels:FluentWeb=true");
         var tunnel = Assert.Single(builder.Resources.OfType<DevTunnelResource>());
         Assert.False(tunnel.Options.AllowAnonymous);
-        Assert.Equal(["devtunnel-fluentweb-gateway-https", "devtunnel-web-gateway-https"],
+        Assert.Equal(["devtunnel-fluentweb-gateway-https"],
             builder.Resources.OfType<DevTunnelPortResource>().Select(port => port.Name).Order());
     }
 
@@ -403,7 +400,6 @@ public sealed class InfrastructureTests(ITestOutputHelper output)
         try
         {
             await app.ResourceNotifications.WaitForResourceHealthyAsync("webapi", timeout.Token);
-            await app.ResourceNotifications.WaitForResourceHealthyAsync("web-gateway", timeout.Token);
             await app.ResourceNotifications.WaitForResourceHealthyAsync("fluentweb-gateway", timeout.Token);
         }
         catch
@@ -412,7 +408,7 @@ public sealed class InfrastructureTests(ITestOutputHelper output)
             using var logTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
             try
             {
-                foreach (var name in new[] { "database-init", "webapi", "web-gateway", "fluentweb-gateway" })
+                foreach (var name in new[] { "database-init", "webapi","fluentweb-gateway" })
                 {
                     var resource = builder.Resources.Single(r => r.Name == name);
                     await foreach (var batch in logs.GetAllAsync(resource).WithCancellation(logTimeout.Token))
@@ -427,7 +423,7 @@ public sealed class InfrastructureTests(ITestOutputHelper output)
         int? organizationId = null;
         foreach (var (gateway, site) in new[]
         {
-                ("web-gateway", "web"), ("fluentweb-gateway", "fluentweb")
+               ("fluentweb-gateway", "fluentweb")
             })
         {
             await app.ResourceNotifications.WaitForResourceHealthyAsync(gateway, timeout.Token);
@@ -532,9 +528,9 @@ public sealed class InfrastructureTests(ITestOutputHelper output)
             Task WriteManifestAsync() => File.WriteAllTextAsync(browserFile, JsonSerializer.Serialize(new
             {
                 Api = app.GetEndpoint("webapi", "https").ToString(),
-                Web = new Uri(app.GetEndpoint("web-gateway", "https"), "web/").ToString(),
+
                 FluentWeb = new Uri(app.GetEndpoint("fluentweb-gateway", "https"), "fluentweb/").ToString(),
-                WebHttp = new Uri(app.GetEndpoint("web-gateway", "http"), "web/").ToString(),
+
                 FluentWebHttp = new Uri(app.GetEndpoint("fluentweb-gateway", "http"), "fluentweb/").ToString(),
                 CredentialFile = credentialFile,
                 LeaseExpiresAtUtc = expires,

@@ -33,7 +33,7 @@ public static class InfrastructureGraph
             throw new InvalidOperationException("Set SqlServer:BackupApplicationPath to restricted native backup storage visible to the API host.");
         var mountSource = builder.Configuration["SqlServer:BackupMountSource"];
         var backupSource = string.IsNullOrWhiteSpace(mountSource) ? backupDirectory : mountSource;
-        if (local && !builder.ExecutionContext.IsPublishMode && backupSource is not null &&
+        if (local && !ephemeral && !builder.ExecutionContext.IsPublishMode && backupSource is not null &&
             System.Text.RegularExpressions.Regex.IsMatch(backupSource,
                 @"\A(?:[a-zA-Z]:[\\/]|/run/desktop/mnt/host/[a-zA-Z]/|/host_mnt/[a-zA-Z]/)"))
             throw new InvalidOperationException(
@@ -137,16 +137,16 @@ public static class InfrastructureGraph
 
         var migration = builder.AddDotnetProject("database-init", "../ScrumPilot.API/ScrumPilot.API.csproj", configure =>
         {
+            // Command-only execution must not reserve the API launch profile's listening ports.
             configure.ExcludeLaunchProfile = true;
         })
-        // Command-only execution must not reserve the API launch profile's listening ports.
-        // var migration = builder.AddProject<Projects.ScrumPilot_API>("database-init", launchProfileName: null)
-            .WithArgs(initialize ? "--initialize" : "--migrate")
-            .WithEnvironment("Features__GitHubIntegration", gitHubIntegrationValue)
-            .WithEnvironment("Features__DependencySuggestions", dependencySuggestionsValue)
-            .WithReference(control, "control")
-            .WithReference(runtime, "tenant-server")
-            .WithReference(admin, "tenant-admin");
+        .WithArgs(initialize ? "--initialize" : "--migrate")
+        .WithEnvironment("Features__GitHubIntegration", gitHubIntegrationValue)
+        .WithEnvironment("Features__DependencySuggestions", dependencySuggestionsValue)
+        .WithReference(control, "control")
+        .WithReference(runtime, "tenant-server")
+        .WithReference(admin, "tenant-admin");
+
         if (!builder.ExecutionContext.IsPublishMode)
             migration.WithEnvironment("ASPNETCORE_ENVIRONMENT", builder.Environment.EnvironmentName);
         if (sql is not null)
@@ -210,18 +210,12 @@ public static class InfrastructureGraph
         // A local HTTP upstream redirects outside the gateway to the API's HTTPS
         // origin, causing browsers to discard Authorization on the redirected hop.
         var apiScheme = builder.ExecutionContext.IsPublishMode ? "http" : "https";
-        // var web = builder.AddBlazorWasmProject<Projects.ScrumPilot_Web>("web").WithReference(api.GetEndpoint(apiScheme));
         var fluent = builder.AddBlazorWasmApp("fluentweb", "../ScrumPilot.FluentWeb/ScrumPilot.FluentWeb.csproj")
             .WithReference(api.GetEndpoint(apiScheme));
             
-        // web.WithEnvironment("Features__GitHubIntegration", gitHubIntegrationValue);
         fluent.WithEnvironment("Features__GitHubIntegration", gitHubIntegrationValue);
         fluent.WithEnvironment("Features__DependencySuggestions", dependencySuggestionsValue);
-        // var webGateway = builder.AddBlazorGateway("web-gateway")
-        //     .WithBlazorClientApp(web, proxyTelemetry: true).WithExternalHttpEndpoints()
-        //     .WithEnvironment("Logging__LogLevel__Microsoft.AspNetCore", "Warning")
-        //     .WithEnvironment("Logging__LogLevel__Yarp.ReverseProxy", "Warning")
-        //     .WithHttpHealthCheck("/web/_blazor/_configuration");
+
         var fluentGateway = builder.AddDotnetProjectBlazorGateway("fluentweb-gateway")
             .WithBlazorClientApp(fluent, proxyTelemetry: true)
             .WithExternalHttpEndpoints()
@@ -254,8 +248,6 @@ public static class InfrastructureGraph
                 System.Environment.SetEnvironmentVariable("DOTNET_CLI_USE_MSBUILD_SERVER", "false",
                     EnvironmentVariableTarget.Process);
             }
-            // Gateway environment callbacks build clients sharing the same obj outputs.
-            // fluentGateway.WaitFor(webGateway);
         }
         if (builder.ExecutionContext.IsPublishMode)
         {
@@ -266,23 +258,23 @@ public static class InfrastructureGraph
                     .Where(e => e.UriScheme == "https").ToArray())
                     resource.Annotations.Remove(annotation);
             }
-            // var webOrigin = Parameter(builder, "web-public-origin", "Public:WebOrigin");
+
             var fluentOrigin = Parameter(builder, "fluentweb-public-origin", "Public:FluentWebOrigin");
-            // api.WithEnvironment("Cors__AllowedOrigins__0", /*webOrigin*/)
+
             api.WithEnvironment("Cors__AllowedOrigins__1", fluentOrigin)
                 .WithEnvironment("SendGrid__InvitationBaseUrl", Parameter(builder, "invitation-url", "SendGrid:InvitationBaseUrl"));
-            // ConfigurePublishedTelemetry(webGateway, "web", dashboardKey!, webOrigin, gitHubIntegration);
+
             ConfigurePublishedTelemetry(fluentGateway, "fluentweb", dashboardKey!, fluentOrigin, gitHubIntegration);
         }
         else
         {
-            var invitationEndpoint = ConfigureDevTunnel(builder, api, /*webGateway,*/ fluentGateway);
-            // api.WithEnvironment("Cors__AllowedOrigins__0", /*webGateway.GetEndpoint("https")*/)
-                api.WithEnvironment("Cors__AllowedOrigins__1", fluentGateway.GetEndpoint("https"))
-                // .WithEnvironment("Cors__AllowedOrigins__2", /*webGateway.GetEndpoint("http")*/)
-                .WithEnvironment("Cors__AllowedOrigins__3", fluentGateway.GetEndpoint("http"))
-                .WithEnvironment("SendGrid__InvitationBaseUrl",
-                    ReferenceExpression.Create($"{invitationEndpoint}/fluentweb/accept-invitation"));
+            var invitationEndpoint = ConfigureDevTunnel(builder, api, fluentGateway);
+
+            api.WithEnvironment("Cors__AllowedOrigins__0", fluentGateway.GetEndpoint("http"))
+            .WithEnvironment("Cors__AllowedOrigins__1", fluentGateway.GetEndpoint("https"))
+            .WithEnvironment("Cors__AllowedOrigins__3", fluentGateway.GetEndpoint("http"))
+            .WithEnvironment("SendGrid__InvitationBaseUrl",
+                ReferenceExpression.Create($"{invitationEndpoint}/fluentweb/accept-invitation"));
         }
     }
 
@@ -290,7 +282,6 @@ public static class InfrastructureGraph
     // same-origin /{client}/_api/webapi proxy, so CORS needs no tunnel origins.
     private static EndpointReference ConfigureDevTunnel(IDistributedApplicationBuilder builder,
         IResourceBuilder<DotnetProjectResource> api,
-        // IResourceBuilder<ProjectResource> webGateway,
         IResourceBuilder<DotnetProjectResource> fluentGateway)
     {
         var fluentHttps = fluentGateway.GetEndpoint("https");
@@ -298,7 +289,6 @@ public static class InfrastructureGraph
         if (!settings.GetValue<bool>("Enabled"))
             return fluentHttps;
         if (!settings.GetValue("WebApi", true) &&
-            // !settings.GetValue("Web", true) &&
             !settings.GetValue("FluentWeb", true))
             return fluentHttps;
         var tunnelId = settings["TunnelId"];
@@ -315,8 +305,6 @@ public static class InfrastructureGraph
             tunnel.WithReference(api.GetEndpoint("https"));   
         }
             
-        // if (settings.GetValue("Web", true))
-            // tunnel.WithReference(webGateway.GetEndpoint("https"));
         if (settings.GetValue("FluentWeb", true))
         {
             tunnel.WithReference(fluentHttps);

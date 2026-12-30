@@ -11,7 +11,7 @@
 
 **Architecture:** Store organization ownership on an `OrganizationMembership` join and ordinary project access on a separate `ProjectMembership` join. Resolve authorization from the authenticated user and the persisted resource hierarchy on every API/SignalR operation; the browser's selected organization is navigation state, not an authorization boundary. Roll out the schema in a compatibility-safe sequence, backfill Pirate Forge, then remove global data paths.
 
-**Tech Stack:** .NET 10, ASP.NET Core Identity/JWT authorization policies, EF Core 10, SQLite/PostgreSQL, Blazor WebAssembly, MudBlazor, SignalR, SendGrid 9.29.3, xUnit v3, NSubstitute, bUnit.
+**Tech Stack:** .NET 10, ASP.NET Core Identity/JWT authorization policies, EF Core 10, SQLite/PostgreSQL, Blazor WebAssembly, Fluent UI, SignalR, SendGrid 9.29.3, xUnit v3, NSubstitute, bUnit.
 
 ---
 
@@ -84,14 +84,14 @@
 
 ### Web
 
-- Create `ScrumPilot.Web/Services/OrganizationStateService.cs`.
-- Create `ScrumPilot.Web/Pages/OrganizationManagement.razor`.
-- Create `ScrumPilot.Web/Pages/AcceptInvitation.razor`.
-- Create focused organization/member/project-access components under `ScrumPilot.Web/Components/Organizations/`.
-- Modify `ScrumPilot.Web/Layout/MainLayout.razor` — persistent organization switcher and organization-filtered projects.
-- Modify `ScrumPilot.Web/Services/ProjectStateService.cs` — clear invalid project selection on organization/access changes.
-- Modify `ScrumPilot.Web/Pages/ProjectManagement.razor` — organization-aware project operations; do not add membership UI to this already-large component.
-- Modify `ScrumPilot.Web/Pages/UserSettings.razor` — default organization/project.
+- Create `ScrumPilot.FluentWeb/Services/OrganizationStateService.cs`.
+- Create `ScrumPilot.FluentWeb/Pages/OrganizationManagement.razor`.
+- Create `ScrumPilot.FluentWeb/Pages/AcceptInvitation.razor`.
+- Create focused organization/member/project-access components under `ScrumPilot.FluentWeb/Components/Organizations/`.
+- Modify `ScrumPilot.FluentWeb/Layout/MainLayout.razor` — persistent organization switcher and organization-filtered projects.
+- Modify `ScrumPilot.FluentWeb/Services/ProjectStateService.cs` — clear invalid project selection on organization/access changes.
+- Modify `ScrumPilot.FluentWeb/Pages/ProjectManagement.razor` — organization-aware project operations; do not add membership UI to this already-large component.
+- Modify `ScrumPilot.FluentWeb/Pages/UserSettings.razor` — default organization/project.
 
 ### Tests and documentation
 
@@ -857,10 +857,10 @@ git commit -m "feat: secure planning poker by project access" -m "Co-authored-by
 ## Task 10: Add Organization and Project State to Blazor
 
 **Files:**
-- Create: `ScrumPilot.Web/Services/OrganizationStateService.cs`
-- Modify: `ScrumPilot.Web/Services/ProjectStateService.cs`
-- Modify: `ScrumPilot.Web/Program.cs`
-- Modify: `ScrumPilot.Web/Layout/MainLayout.razor`
+- Create: `ScrumPilot.FluentWeb/Services/OrganizationStateService.cs`
+- Modify: `ScrumPilot.FluentWeb/Services/ProjectStateService.cs`
+- Modify: `ScrumPilot.FluentWeb/Program.cs`
+- Modify: `ScrumPilot.FluentWeb/Layout/MainLayout.razor`
 - Test: `ScrumPilot.UnitTests/Frontend/ServiceTests/OrganizationStateServiceTests.cs`
 - Test: `ScrumPilot.UnitTests/Frontend/ComponentTests/MainLayoutOrganizationTests.cs`
 
@@ -911,21 +911,21 @@ Expected: PASS.
 - [ ] **Step 7: Commit state and switcher**
 
 ```powershell
-git add ScrumPilot.Web ScrumPilot.UnitTests\Frontend
+git add ScrumPilot.FluentWeb ScrumPilot.UnitTests\Frontend
 git commit -m "feat: add persistent organization switching" -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
 ```
 
 ## Task 11: Add Organization Management and Invitation UI
 
 **Files:**
-- Create: `ScrumPilot.Web/Pages/OrganizationManagement.razor`
-- Create: `ScrumPilot.Web/Pages/AcceptInvitation.razor`
-- Create: `ScrumPilot.Web/Components/Organizations/OrganizationDetails.razor`
-- Create: `ScrumPilot.Web/Components/Organizations/OrganizationMembers.razor`
-- Create: `ScrumPilot.Web/Components/Organizations/ProjectAccessEditor.razor`
-- Create: `ScrumPilot.Web/Components/Organizations/OrganizationDangerZone.razor`
-- Modify: `ScrumPilot.Web/Layout/NavMenu.razor`
-- Modify: `ScrumPilot.Web/Pages/ProjectManagement.razor`
+- Create: `ScrumPilot.FluentWeb/Pages/OrganizationManagement.razor`
+- Create: `ScrumPilot.FluentWeb/Pages/AcceptInvitation.razor`
+- Create: `ScrumPilot.FluentWeb/Components/Organizations/OrganizationDetails.razor`
+- Create: `ScrumPilot.FluentWeb/Components/Organizations/OrganizationMembers.razor`
+- Create: `ScrumPilot.FluentWeb/Components/Organizations/ProjectAccessEditor.razor`
+- Create: `ScrumPilot.FluentWeb/Components/Organizations/OrganizationDangerZone.razor`
+- Modify: `ScrumPilot.FluentWeb/Layout/NavMenu.razor`
+- Modify: `ScrumPilot.FluentWeb/Pages/ProjectManagement.razor`
 - Test: `ScrumPilot.UnitTests/Frontend/PageTests/OrganizationManagementPageTests.cs`
 - Test: `ScrumPilot.UnitTests/Frontend/PageTests/AcceptInvitationPageTests.cs`
 
@@ -962,7 +962,7 @@ Expected: PASS.
 - [ ] **Step 7: Commit management UI**
 
 ```powershell
-git add ScrumPilot.Web ScrumPilot.UnitTests\Frontend
+git add ScrumPilot.FluentWeb ScrumPilot.UnitTests\Frontend
 git commit -m "feat: add organization management UI" -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
 ```
 
@@ -971,7 +971,7 @@ git commit -m "feat: add organization management UI" -m "Co-authored-by: Copilot
 **Files:**
 - Modify: `ScrumPilot.API/Services/UserSettingsService.cs`
 - Modify: `ScrumPilot.API/Controllers/UserController.cs`
-- Modify: `ScrumPilot.Web/Pages/UserSettings.razor`
+- Modify: `ScrumPilot.FluentWeb/Pages/UserSettings.razor`
 - Test: `ScrumPilot.UnitTests/Backend/ServiceTests/UserSettingsServiceTests.cs`
 - Test: `ScrumPilot.UnitTests/Frontend/PageTests/UserSettingsPageTests.cs`
 
@@ -1004,7 +1004,7 @@ Expected: PASS.
 - [ ] **Step 6: Commit defaults**
 
 ```powershell
-git add ScrumPilot.API ScrumPilot.Web ScrumPilot.UnitTests
+git add ScrumPilot.API ScrumPilot.FluentWeb ScrumPilot.UnitTests
 git commit -m "feat: validate organization user defaults" -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
 ```
 
@@ -1071,7 +1071,7 @@ git commit -m "feat: bootstrap Pirate Forge memberships" -m "Co-authored-by: Cop
 - Modify: `README.md`
 - Modify: `ScrumPilot.API/README.md`
 - Modify: `ScrumPilot.Data/README.md`
-- Modify: `ScrumPilot.Web/README.md`
+- Modify: `ScrumPilot.FluentWeb/README.md`
 - Modify: `ScrumPilot.UnitTests/README.md`
 - Modify: `ScrumPilot.API/appsettings.json`
 - Modify: deployment configuration files that currently define API environment variables
@@ -1116,7 +1116,7 @@ Expected: all tests pass.
 ```powershell
 dotnet build .\ScrumPilot.slnx --configuration Release
 dotnet publish .\ScrumPilot.API\ScrumPilot.API.csproj --no-build --configuration Release --output .\artifacts\api
-dotnet publish .\ScrumPilot.Web\ScrumPilot.Web.csproj --configuration Release --output .\artifacts\web
+dotnet publish .\ScrumPilot.FluentWeb\ScrumPilot.FluentWeb.csproj --configuration Release --output .\artifacts\web
 $env:DATABASE_URL = 'postgresql://unused:unused@localhost:5432/scrumpilot_design'
 dotnet ef migrations has-pending-model-changes --project .\ScrumPilot.Data\ScrumPilot.Data.csproj --startup-project .\ScrumPilot.API\ScrumPilot.API.csproj
 dotnet ef migrations script --idempotent --project .\ScrumPilot.Data\ScrumPilot.Data.csproj --startup-project .\ScrumPilot.API\ScrumPilot.API.csproj --output .\artifacts\organization-tenancy.sql
@@ -1156,7 +1156,7 @@ Delete only `artifacts\api`, `artifacts\web`, and generated local migration SQL 
 - [ ] **Step 9: Commit documentation and verification configuration**
 
 ```powershell
-git add README.md ScrumPilot.API\README.md ScrumPilot.Data\README.md ScrumPilot.Web\README.md ScrumPilot.UnitTests\README.md ScrumPilot.API\appsettings.json
+git add README.md ScrumPilot.API\README.md ScrumPilot.Data\README.md ScrumPilot.FluentWeb\README.md ScrumPilot.UnitTests\README.md ScrumPilot.API\appsettings.json
 git commit -m "docs: document organization tenancy" -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
 ```
 
